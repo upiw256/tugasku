@@ -7,7 +7,7 @@ import { connectDB } from '@/lib/db';
 import { User } from '@/models';
 
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx) => {
     const body = await req.json();
     const { refresh_token } = RefreshTokenSchema.parse(body);
 
@@ -24,6 +24,14 @@ export const POST = createApiHandler(
     const user = await User.findById(payload.sub).populate('member_id');
     if (!user) {
       return apiError('User tidak ditemukan', 'NOT_FOUND', 404);
+    }
+
+    if (!['admin', 'guru', 'siswa'].includes(user.role)) {
+      return apiError('Role akun tidak valid', 'INVALID_ROLE', 403);
+    }
+
+    if (user.role === 'siswa' && (!user.member_id || typeof user.member_id !== 'object')) {
+      return apiError('Profil siswa tidak ditemukan', 'MEMBER_NOT_FOUND', 403);
     }
 
     let displayName = (user as any).nama_lengkap;

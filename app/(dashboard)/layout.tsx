@@ -6,6 +6,7 @@ import Sidebar from '@/components/ui/Sidebar';
 import PageTransition from '@/components/ui/PageTransition';
 import { connectDB } from '@/lib/db';
 import { User, Kelompok } from '@/models';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function DashboardLayout({
   children,
@@ -19,13 +20,14 @@ export default async function DashboardLayout({
   }
 
   let isKetua = false;
+  const tenant = await requireTenantContext();
 
   // Cek apakah siswa ini adalah ketua kelompok manapun
   if (session.user.role === 'siswa') {
     await connectDB();
-    const userDoc = await User.findOne({ user: session.user.email });
+    const userDoc = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
     if (userDoc?.member_id) {
-      const ketuaGroup = await Kelompok.findOne({ ketua: userDoc.member_id });
+      const ketuaGroup = await Kelompok.findOne({ ketua: userDoc.member_id, tenant_id: tenant.tenantId });
       isKetua = !!ketuaGroup;
     }
   }

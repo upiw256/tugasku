@@ -21,6 +21,7 @@ export async function proxy(req: NextRequest) {
   // 2. Proteksi Halaman Login (Redirect jika user SUDAH login)
   if (token && pathname === '/login') {
     if (token.role === 'admin') return NextResponse.redirect(new URL('/admin/siswa', req.url));
+    if (token.role === 'guru') return NextResponse.redirect(new URL('/guru', req.url));
     if (token.role === 'siswa') return NextResponse.redirect(new URL('/siswa', req.url));
     return NextResponse.redirect(new URL('/', req.url));
   }
@@ -40,14 +41,16 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL('/login', req.url));
   }
 
-  // 4. Proteksi Halaman Admin (Hanya untuk role 'admin')
+  // 4. Proteksi Halaman Admin
   if (pathname.startsWith('/admin') && token.role !== 'admin') {
-    return NextResponse.redirect(new URL('/siswa', req.url));
+    const destination = token.role === 'guru' ? '/guru' : '/siswa';
+    return NextResponse.redirect(new URL(destination, req.url));
   }
 
   // 5. Proteksi Halaman Siswa (Hanya untuk role 'siswa')
   if (pathname.startsWith('/siswa') && token.role !== 'siswa') {
-    return NextResponse.redirect(new URL('/admin/siswa', req.url));
+    const destination = token.role === 'guru' ? '/guru' : '/admin/siswa';
+    return NextResponse.redirect(new URL(destination, req.url));
   }
   if (pathname.startsWith('/uploads')) {
    // Izinkan admin melihat semua, tapi siswa hanya bisa melihat file mereka sendiri

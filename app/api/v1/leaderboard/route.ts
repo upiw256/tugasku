@@ -3,6 +3,7 @@ import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiSuccess } from '@/lib/api/response';
 import { connectDB } from '@/lib/db';
 import { Member } from '@/models';
+import mongoose from 'mongoose';
 
 // GET /api/v1/leaderboard
 // Mengambil data peringkat / leaderboard termasuk Poin Keaktifan, Rata-rata Tugas, dan Kuis
@@ -16,7 +17,7 @@ export const GET = createApiHandler(
     const sortBy = searchParams.get('sort_by') || 'average_score'; // 'average_score' | 'total_score' | 'poin_keaktifan'
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50')));
 
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { tenant_id: new mongoose.Types.ObjectId(ctx.tenantId!) };
     if (ctx.user?.role === 'siswa') {
       // Siswa default melihat kelasnya sendiri; global hanya dibuka jika diminta eksplisit.
       if (scope !== 'global') {
@@ -44,6 +45,7 @@ export const GET = createApiHandler(
           from: 'nilais',
           localField: '_id',
           foreignField: 'member_id',
+          pipeline: [{ $match: { tenant_id: new mongoose.Types.ObjectId(ctx.tenantId!) } }],
           as: 'tugas_data',
         },
       },
@@ -52,6 +54,7 @@ export const GET = createApiHandler(
           from: 'pengerjaankuis',
           localField: '_id',
           foreignField: 'member_id',
+          pipeline: [{ $match: { tenant_id: new mongoose.Types.ObjectId(ctx.tenantId!) } }],
           as: 'kuis_data',
         },
       },

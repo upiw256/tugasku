@@ -8,15 +8,15 @@ import crypto from 'crypto';
 
 // GET /api/v1/system/api-keys (Admin only)
 export const GET = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx) => {
     await connectDB();
     const searchParams = req.nextUrl.searchParams;
 
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20')));
 
-    const total = await ApiKey.countDocuments();
-    const keys = await ApiKey.find()
+    const total = await ApiKey.countDocuments({ tenant_id: ctx.tenantId });
+    const keys = await ApiKey.find({ tenant_id: ctx.tenantId })
       .sort({ created_at: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -47,7 +47,7 @@ export const GET = createApiHandler(
 
 // POST /api/v1/system/api-keys (Admin only)
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx) => {
     const body = await req.json();
     const data = CreateApiKeySchema.parse(body);
 
@@ -64,6 +64,7 @@ export const POST = createApiHandler(
     }
 
     const newApiKey = await ApiKey.create({
+      tenant_id: ctx.tenantId,
       key: generatedKey,
       name: data.name.trim(),
       owner: data.owner.trim(),

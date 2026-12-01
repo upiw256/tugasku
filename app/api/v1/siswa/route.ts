@@ -19,13 +19,14 @@ export const GET = createApiHandler(
     const sortBy = searchParams.get('sort_by') || 'nama_lengkap';
     const sortOrder = searchParams.get('order') === 'desc' ? -1 : 1;
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
     // RBAC: Siswa can only see their own class if filtered
     if (ctx.user?.role === 'siswa') {
-      if (ctx.user.kelas && ctx.user.kelas !== '-') {
-        query.kelas = ctx.user.kelas;
-      }
+      if (!ctx.user.member_id) return apiError('Profil siswa tidak terhubung', 'FORBIDDEN', 403);
+      const ownMember = await Member.findOne({ _id: ctx.user.member_id, tenant_id: ctx.tenantId }).select('kelas').lean();
+      if (!ownMember) return apiError('Profil siswa tidak ditemukan', 'FORBIDDEN', 403);
+      query.kelas = ownMember.kelas;
     } else if (kelas) {
       query.kelas = kelas;
     }
@@ -64,14 +65,14 @@ export const GET = createApiHandler(
 
 // POST /api/v1/siswa (Admin only)
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx: ApiContext) => {
     const body = await req.json();
     const data = CreateMemberSchema.parse(body);
 
     await connectDB();
 
     // Check if NIS already exists
-    const existing = await Member.findOne({ nis: data.nis.trim() });
+    const existing = await Member.findOne({ nis: data.nis.trim(), tenant_id: ctx.tenantId });
     if (existing) {
       return apiError(`Siswa dengan NIS ${data.nis} sudah terdaftar`, 'ALREADY_EXISTS', 409);
     }
@@ -83,6 +84,7 @@ export const POST = createApiHandler(
       kelas: data.kelas.trim(),
       jenis_kelamin: data.jenis_kelamin,
       poin_keaktifan: data.poin_keaktifan ?? 0,
+      tenant_id: ctx.tenantId,
     });
 
     // 2. Create User login account
@@ -93,6 +95,7 @@ export const POST = createApiHandler(
       user: userEmail,
       password: passwordHash,
       role: 'siswa',
+      tenant_id: ctx.tenantId,
       member_id: newMember._id,
     });
 

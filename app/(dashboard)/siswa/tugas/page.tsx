@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { requireTenantContext } from "@/lib/tenant-context";
 import { connectDB } from "@/lib/db";
 import { Tugas, Nilai, Member, User } from "@/models";
 import TaskSubmissionForm from "@/components/ui/TaskSubmissionForm";
@@ -23,9 +24,10 @@ export default async function HalamanTugasSiswa() {
   if (!session || session.user.role !== "siswa") redirect("/login");
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 2. Ambil Data Member (Siswa)
-  const user = await User.findOne({ user: session.user.email });
+  const user = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
   if (!user || !user.member_id) {
     return (
       <div className="p-8 text-red-500 font-bold">
@@ -34,7 +36,7 @@ export default async function HalamanTugasSiswa() {
     );
   }
 
-  const member = await Member.findById(user.member_id);
+  const member = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId });
   if (!member)
     return (
       <div className="p-8 text-red-500 font-bold">
@@ -44,6 +46,7 @@ export default async function HalamanTugasSiswa() {
 
   // 3. Ambil Semua Tugas INDIVIDU yang sesuai kelas siswa (kelompok dipisah ke menu lain)
   const tasks = await Tugas.find({
+    tenant_id: tenant.tenantId,
     $and: [
       {
         $or: [{ kelas: member.kelas }, { kelas: { $in: [member.kelas] } }],
@@ -57,7 +60,7 @@ export default async function HalamanTugasSiswa() {
     .lean();
 
   // 4. Ambil Data Pengumpulan (Nilai) punya siswa ini
-  const mySubmissions = await Nilai.find({ member_id: member._id }).lean();
+  const mySubmissions = await Nilai.find({ member_id: member._id, tenant_id: tenant.tenantId }).lean();
 
   return (
     <div className="space-y-6">

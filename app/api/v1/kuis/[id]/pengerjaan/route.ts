@@ -16,9 +16,19 @@ export const GET = createApiHandler(
       return apiError('Profil siswa tidak terhubung', 'FORBIDDEN', 403);
     }
 
+    const [kuis, member] = await Promise.all([
+      SoalPG.findOne({ _id: id, tenant_id: ctx.tenantId }).select('kelas').lean(),
+      Member.findOne({ _id: memberId, tenant_id: ctx.tenantId }).select('kelas').lean(),
+    ]);
+    const quizClasses = Array.isArray((kuis as any)?.kelas) ? (kuis as any).kelas : [(kuis as any)?.kelas];
+    if (!kuis || !member || !quizClasses.includes(member.kelas)) {
+      return apiError('Kuis tidak tersedia untuk kelas Anda', 'FORBIDDEN', 403);
+    }
+
     const pengerjaan = await PengerjaanKuis.findOne({
       kuis_id: id,
       member_id: memberId,
+      tenant_id: ctx.tenantId,
     }).lean();
 
     if (!pengerjaan) {
@@ -59,13 +69,18 @@ export const POST = createApiHandler(
       return apiError('Profil siswa tidak terhubung', 'FORBIDDEN', 403);
     }
 
-    const kuis = await SoalPG.findById(id).lean();
+    const kuis = await SoalPG.findOne({ _id: id, tenant_id: ctx.tenantId }).lean();
     if (!kuis) {
       return apiError('Kuis tidak ditemukan', 'NOT_FOUND', 404);
     }
+    const member = await Member.findOne({ _id: memberId, tenant_id: ctx.tenantId }).select('kelas nama_lengkap').lean();
+    const quizClasses = Array.isArray((kuis as any).kelas) ? (kuis as any).kelas : [(kuis as any).kelas];
+    if (!member || !quizClasses.includes(member.kelas)) {
+      return apiError('Kuis tidak tersedia untuk kelas Anda', 'FORBIDDEN', 403);
+    }
 
     // Check if already submitted
-    const existing = await PengerjaanKuis.findOne({ kuis_id: id, member_id: memberId });
+    const existing = await PengerjaanKuis.findOne({ kuis_id: id, member_id: memberId, tenant_id: ctx.tenantId });
     if (existing && existing.status === 'SUBMITTED') {
       return apiError('Anda sudah menyelesaikan kuis ini dan tidak dapat mengubah jawaban lagi', 'FORBIDDEN', 403);
     }
@@ -87,8 +102,9 @@ export const POST = createApiHandler(
     // If saving draft
     if (!submit) {
       const draft = await PengerjaanKuis.findOneAndUpdate(
-        { kuis_id: id, member_id: memberId },
+        { kuis_id: id, member_id: memberId, tenant_id: ctx.tenantId },
         {
+          tenant_id: ctx.tenantId,
           jawaban,
           status: 'DRAFT',
           mulai_mengerjakan: existing?.mulai_mengerjakan || new Date(),
@@ -120,8 +136,9 @@ export const POST = createApiHandler(
     const salah = totalSoal - benar;
 
     const submitted = await PengerjaanKuis.findOneAndUpdate(
-      { kuis_id: id, member_id: memberId },
+      { kuis_id: id, member_id: memberId, tenant_id: ctx.tenantId },
       {
+        tenant_id: ctx.tenantId,
         jawaban,
         nilai,
         benar,
@@ -133,10 +150,12 @@ export const POST = createApiHandler(
     );
 
     // Award +10 activity points for submitting quiz
-    await Member.findByIdAndUpdate(memberId, { $inc: { poin_keaktifan: 10 } });
+    await Member.findOneAndUpdate(
+      { _id: memberId, tenant_id: ctx.tenantId },
+      { $inc: { poin_keaktifan: 10 } }
+    );
 
     // Activity log
-    const member = await Member.findById(memberId).lean();
     if (member) {
       await logAktivitasSiswa({
         nama_siswa: (member as any).nama_lengkap,

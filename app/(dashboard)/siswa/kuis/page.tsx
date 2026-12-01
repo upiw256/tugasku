@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { unstable_noStore as noStore } from 'next/cache';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,20 +18,21 @@ export default async function SiswaKuisPage() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
   
   // Ambil data User untuk mendapatkan member_id
-  const currentUser = await User.findById(session.user.id).lean();
+  const currentUser = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId }).lean();
   if (!currentUser || !currentUser.member_id) {
     return <div className="p-10 text-center">Profil siswa tidak terhubung. Silakan hubungi admin.</div>;
   }
 
-  const student = await Member.findById(currentUser.member_id).lean();
+  const student = await Member.findOne({ _id: currentUser.member_id, tenant_id: tenant.tenantId }).lean();
   if (!student) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan.</div>;
   }
 
   // Ambil kuis yang sesuai dengan kelas siswa
-  const rawQuizzes = await SoalPG.find({ 
+  const rawQuizzes = await SoalPG.find({ tenant_id: tenant.tenantId,
     $or: [{ kelas: student.kelas }, { kelas: { $in: [student.kelas] } }]
   }).sort({ waktu_mulai: 1 }).lean();
 
@@ -38,7 +40,7 @@ export default async function SiswaKuisPage() {
   const quizzes = JSON.parse(JSON.stringify(rawQuizzes));
 
   // Ambil status pengerjaan siswa
-  const pengerjaan = await PengerjaanKuis.find({ member_id: student._id }).lean();
+  const pengerjaan = await PengerjaanKuis.find({ member_id: student._id, tenant_id: tenant.tenantId }).lean();
   const pengerjaanMap = pengerjaan.reduce((acc: any, curr: any) => {
     acc[curr.kuis_id.toString()] = curr;
     return acc;

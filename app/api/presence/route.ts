@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
-import { User, Member } from '@/models';
+import { Materi, User, Member } from '@/models';
 import { redisConnection } from '@/lib/redis';
 import { pusherServer } from '@/lib/pusher';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 // TTL presence: 35 detik (sedikit lebih dari interval heartbeat 28 detik)
 const PRESENCE_TTL_SEC = 350; // key Redis bertahan 350 detik
@@ -11,17 +12,33 @@ const PRESENCE_TTL_SEC = 350; // key Redis bertahan 350 detik
 // GET /api/presence?room=materi-abc123
 // → Ambil daftar user yang sedang online di room tertentu
 export async function GET(request: Request) {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const tenant = await requireTenantContext();
   const { searchParams } = new URL(request.url);
   const room = searchParams.get('room');
 
   if (!room) {
     return NextResponse.json({ error: 'room diperlukan' }, { status: 400 });
   }
+  const roomMatch = room.match(/^materi-([a-f\d]{24})$/i);
+  if (!roomMatch) return NextResponse.json({ error: 'Room tidak valid' }, { status: 400 });
 
   try {
+    await connectDB();
+    const materi = await Materi.findOne({ _id: roomMatch[1], tenant_id: tenant.tenantId }).select('kelas').lean();
+    if (!materi) return NextResponse.json({ error: 'Materi tidak ditemukan' }, { status: 404 });
+    if (tenant.role === 'siswa') {
+      const student = tenant.memberId
+        ? await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId }).select('kelas').lean()
+        : null;
+      const classes = Array.isArray(materi.kelas) ? materi.kelas : [materi.kelas];
+      if (!student || !classes.includes(student.kelas)) return NextResponse.json({ error: 'Akses ditolak' }, { status: 403 });
+    }
     // Cleanup expired dulu
-    const key = `presence:${room}`;
-    const expireKey = `presence-expire:${room}`;
+    const scopedRoom = `${tenant.tenantId}:${room}`;
+    const key = `presence:${scopedRoom}`;
+    const expireKey = `presence-expire:${scopedRoom}`;
     await cleanupExpiredMembers(key, expireKey);
 
     const members = await redisConnection.hgetall(key);
@@ -51,32 +68,32 @@ export async function POST(request: Request) {
     if (!room || !action) {
       return NextResponse.json({ error: 'room dan action diperlukan' }, { status: 400 });
     }
+    if (!['join', 'leave', 'heartbeat'].includes(action)) {
+      return NextResponse.json({ error: 'Action tidak valid' }, { status: 400 });
+    }
+    const roomMatch = String(room).match(/^materi-([a-f\d]{24})$/i);
+    if (!roomMatch) return NextResponse.json({ error: 'Room tidak valid' }, { status: 400 });
+    const tenant = await requireTenantContext();
+    await connectDB();
+    const materi = await Materi.findOne({ _id: roomMatch[1], tenant_id: tenant.tenantId }).select('kelas').lean();
+    if (!materi) return NextResponse.json({ error: 'Materi tidak ditemukan' }, { status: 404 });
 
     // Gunakan email/id sebagai userId (selalu ada, unik)
-    const userId = (session.user as any).id || session.user.email!;
+    const userId = tenant.userId;
     let userName = session.user.name;
-    const userRole = (session.user as any).role || 'siswa';
+    const userRole = tenant.role;
+    const dbUser = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
+    if (!dbUser) return NextResponse.json({ error: 'Akun tidak ditemukan' }, { status: 403 });
 
-    // Pastikan nama user akurat (nama lengkap siswa atau Admin)
-    if (!userName || userName === 'siswa' || userName === 'admin' || userName === session.user.email) {
-      try {
-        await connectDB();
-        if (userRole === 'siswa') {
-          const dbUser = await User.findOne({ user: session.user.email });
-          if (dbUser && dbUser.member_id) {
-            const student = await Member.findById(dbUser.member_id).lean();
-            if (student && student.nama_lengkap) {
-              userName = student.nama_lengkap;
-            }
-          }
-        } else if (userRole === 'admin') {
-          userName = 'Admin';
-        } else if (userRole === 'guru') {
-          userName = 'Guru';
-        }
-      } catch {
-        // fallback
-      }
+    if (userRole === 'siswa') {
+      const student = tenant.memberId
+        ? await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId }).lean()
+        : null;
+      const classes = Array.isArray(materi.kelas) ? materi.kelas : [materi.kelas];
+      if (!student || !classes.includes(student.kelas)) return NextResponse.json({ error: 'Akses ditolak' }, { status: 403 });
+      userName = student.nama_lengkap;
+    } else if (!userName || userName === 'admin' || userName === 'guru' || userName === session.user.email) {
+      userName = userRole === 'admin' ? 'Admin' : 'Guru';
     }
 
     if (!userName) {
@@ -85,8 +102,9 @@ export async function POST(request: Request) {
 
     console.log(`[presence] action=${action} user=${userName} role=${userRole} room=${room}`);
 
-    const key = `presence:${room}`;
-    const expireKey = `presence-expire:${room}`;
+    const scopedRoom = `${tenant.tenantId}:${room}`;
+    const key = `presence:${scopedRoom}`;
+    const expireKey = `presence-expire:${scopedRoom}`;
     const pusherChannel = `room-${room}`;
 
     if (action === 'join' || action === 'heartbeat') {

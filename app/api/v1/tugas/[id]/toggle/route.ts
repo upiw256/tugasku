@@ -10,7 +10,7 @@ export const PATCH = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const task = await Tugas.findById(id);
+    const task = await Tugas.findOne({ _id: id, tenant_id: ctx.tenantId });
     if (!task) {
       return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
     }

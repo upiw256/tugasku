@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import TaskSubmissionForm from '@/components/ui/TaskSubmissionForm';
 import ImagePreview from '@/components/ui/ImagePreview';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 const getSafeFileUrl = (url: string) => {
   if (!url) return '';
@@ -16,17 +17,19 @@ export default async function HalamanTugasKelompok() {
   if (!session || session.user.role !== 'siswa') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
-  const userDoc = await User.findOne({ user: session.user.email });
+  const userDoc = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
   if (!userDoc?.member_id) {
     return <div className="p-8 text-red-500 font-bold">Data siswa tidak ditemukan. Hubungi Admin.</div>;
   }
 
-  const member = await Member.findById(userDoc.member_id);
+  const member = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId });
   if (!member) return <div className="p-8 text-red-500 font-bold">Profil siswa belum terhubung.</div>;
 
   // Ambil semua tugas tipe kelompok di kelas ini
   const tugasKelompokList = await Tugas.find({
+    tenant_id: tenant.tenantId,
     tipe_tugas: 'kelompok',
     $or: [
       { kelas: member.kelas },
@@ -42,6 +45,7 @@ export default async function HalamanTugasKelompok() {
     // Cari kelompok yang terhubung ke tugas ini DAN mengandung member (anggota atau ketua)
     let kelompok = await Kelompok.findOne({
       tugas_id: (tugas as any)._id,
+      tenant_id: tenant.tenantId,
       $or: [
         { anggota: member._id },
         { ketua: member._id }
@@ -52,6 +56,7 @@ export default async function HalamanTugasKelompok() {
     if (!kelompok) {
       const kelasStr = Array.isArray((tugas as any).kelas) ? (tugas as any).kelas[0] : (tugas as any).kelas;
       kelompok = await Kelompok.findOne({
+        tenant_id: tenant.tenantId,
         $and: [
           {
             $or: [
@@ -76,14 +81,15 @@ export default async function HalamanTugasKelompok() {
   }
 
   // Cek apakah member adalah ketua dari kelompok manapun (untuk header)
-  const anyKetuaGroup = await Kelompok.findOne({ ketua: member._id });
+  const anyKetuaGroup = await Kelompok.findOne({ ketua: member._id, tenant_id: tenant.tenantId });
   const isKetuaGlobal = !!anyKetuaGroup;
 
   // Ambil submissions untuk semua tugas kelompok ini
   const allTaskIds = tugasKelompokList.map((t: any) => t._id);
   const mySubmissions = await Nilai.find({
     member_id: member._id,
-    tugas_id: { $in: allTaskIds }
+    tugas_id: { $in: allTaskIds },
+    tenant_id: tenant.tenantId,
   }).lean();
 
   const submissionMap = new Map(mySubmissions.map((s: any) => [s.tugas_id.toString(), s]));

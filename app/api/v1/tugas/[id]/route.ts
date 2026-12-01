@@ -11,9 +11,21 @@ export const GET = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const task = await Tugas.findById(id).lean();
+    const task = await Tugas.findOne({ _id: id, tenant_id: ctx.tenantId }).lean();
     if (!task) {
       return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
+    }
+
+    if (ctx.user?.role === 'siswa') {
+      if (!ctx.user.member_id) return apiError('Profil siswa tidak ditemukan', 'MEMBER_NOT_FOUND', 403);
+      const student = await Member.findOne({
+        _id: ctx.user.member_id,
+        tenant_id: ctx.tenantId,
+      }).select('kelas').lean();
+      const taskClasses = Array.isArray((task as any).kelas) ? (task as any).kelas : [(task as any).kelas];
+      if (!student || !taskClasses.includes((student as any).kelas)) {
+        return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
+      }
     }
 
     const taskData: any = {
@@ -33,6 +45,7 @@ export const GET = createApiHandler(
       const mySubmission = await Nilai.findOne({
         tugas_id: id,
         member_id: ctx.user.member_id,
+        tenant_id: ctx.tenantId,
       }).lean();
 
       taskData.my_submission = mySubmission ? {
@@ -49,8 +62,8 @@ export const GET = createApiHandler(
     // If admin, attach summary statistics
     if (ctx.user?.role === 'admin') {
       const targetClasses = taskData.kelas;
-      const totalStudents = await Member.countDocuments({ kelas: { $in: targetClasses } });
-      const submissions = await Nilai.find({ tugas_id: id }).lean();
+      const totalStudents = await Member.countDocuments({ tenant_id: ctx.tenantId, kelas: { $in: targetClasses } });
+      const submissions = await Nilai.find({ tugas_id: id, tenant_id: ctx.tenantId }).lean();
       const submittedCount = submissions.filter((s: any) => s.file_url || s.nilai > 0).length;
       const gradedCount = submissions.filter((s: any) => s.tanggal_dinilai || s.nilai > 0).length;
 
@@ -92,7 +105,7 @@ export const PUT = createApiHandler(
       updateFields.deadline = new Date(data.deadline);
     }
 
-    const updated = await Tugas.findByIdAndUpdate(id, { $set: updateFields }, { new: true }).lean();
+    const updated = await Tugas.findOneAndUpdate({ _id: id, tenant_id: ctx.tenantId }, { $set: updateFields }, { new: true }).lean();
     if (!updated) {
       return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -121,13 +134,13 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const task = await Tugas.findByIdAndDelete(id);
+    const task = await Tugas.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!task) {
       return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
     }
 
     // Clean up all related Nilai submissions
-    await Nilai.deleteMany({ tugas_id: id });
+    await Nilai.deleteMany({ tugas_id: id, tenant_id: ctx.tenantId });
 
     return apiSuccess({ id }, 'Tugas dan riwayat pengumpulan berhasil dihapus');
   },

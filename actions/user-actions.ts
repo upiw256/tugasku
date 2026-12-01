@@ -6,6 +6,7 @@ import { User } from '@/models';
 import md5 from 'md5'; // Pastikan sudah install md5
 import { revalidatePath } from 'next/cache';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function changePasswordAction(formData: FormData) {
@@ -14,6 +15,7 @@ export async function changePasswordAction(formData: FormData) {
     if (!session) return { success: false, message: 'Unauthorized' };
 
     await connectDB();
+    const tenant = await requireTenantContext();
 
     const oldPass = formData.get('oldPass') as string;
     const newPass = formData.get('newPass') as string;
@@ -30,7 +32,7 @@ export async function changePasswordAction(formData: FormData) {
     }
 
     // 3. Cari User di Database
-    const currentUser = await User.findOne({ user: session.user.email });
+    const currentUser = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
     if (!currentUser) {
       return { success: false, message: 'User tidak ditemukan.' };
     }

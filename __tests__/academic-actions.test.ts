@@ -1,6 +1,6 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
-import { User, Member, Tugas, Nilai } from '@/models';
+import { User, Member, Tugas, Nilai, Classroom, TeacherClassAssignment, GradeAudit } from '@/models';
 import { createTugasAction, deleteTugasAction, inputNilaiAction } from '@/actions/academic-actions';
 
 // --- MOCKING ---
@@ -16,9 +16,16 @@ jest.mock('@/lib/db', () => ({
 
 // Variabel Session Mock agar bisa diganti-ganti (Admin/Siswa)
 let mockSessionUser = { email: 'admin@test.com', role: 'admin' };
+const tenantId = new mongoose.Types.ObjectId();
+const mockActorId = new mongoose.Types.ObjectId().toString();
 
 jest.mock('@/lib/auth', () => ({
   auth: jest.fn(() => Promise.resolve({ user: mockSessionUser }))
+}));
+
+jest.mock('@/lib/tenant-context', () => ({
+  requireTenantContext: jest.fn(async () => ({ tenantId: tenantId.toString(), role: mockSessionUser.role, userId: mockActorId, memberId: null })),
+  getTenantContext: jest.fn(async () => ({ tenantId: tenantId.toString(), role: mockSessionUser.role, userId: mockActorId, memberId: null })),
 }));
 
 describe('Academic Actions Tests (Tugas & Nilai)', () => {
@@ -34,12 +41,19 @@ describe('Academic Actions Tests (Tugas & Nilai)', () => {
     await mongoServer.stop();
   });
 
-  // Bersihkan data sebelum tiap test
+  beforeEach(async () => {
+    mockSessionUser = { email: 'admin@test.com', role: 'admin' };
+    await Classroom.create({ tenant_id: tenantId, nama: 'X 1', key: 'x1' });
+  });
+
   afterEach(async () => {
     await User.deleteMany({});
     await Member.deleteMany({});
     await Tugas.deleteMany({});
     await Nilai.deleteMany({});
+    await TeacherClassAssignment.deleteMany({});
+    await GradeAudit.deleteMany({});
+    await Classroom.deleteMany({});
   });
 
   // ================= TEST GROUP 1: MANAJEMEN TUGAS =================
@@ -91,7 +105,7 @@ describe('Academic Actions Tests (Tugas & Nilai)', () => {
     const tugas = await Tugas.create({ 
         judul: 'Tugas Hapus', 
         kelas: 'X 1', 
-        deadline: new Date() 
+        deadline: new Date(), tenant_id: tenantId
     });
 
     // Eksekusi Hapus
@@ -110,8 +124,9 @@ describe('Academic Actions Tests (Tugas & Nilai)', () => {
     mockSessionUser = { email: 'admin@test.com', role: 'admin' };
 
     // Setup Data: 1 Siswa & 1 Tugas
-    const member = await Member.create({ nama_lengkap: 'Ahmad', nis: '111', kelas: 'X 1' });
-    const tugas = await Tugas.create({ judul: 'Ulangan Harian', kelas: 'X 1', deadline: new Date() });
+    const classroom = await Classroom.findOne({ tenant_id: tenantId });
+    const member = await Member.create({ nama_lengkap: 'Ahmad', nis: '111', kelas: 'X 1', tenant_id: tenantId, classroom_id: classroom?._id });
+    const tugas = await Tugas.create({ judul: 'Ulangan Harian', kelas: 'X 1', deadline: new Date(), tenant_id: tenantId, classroom_ids: [classroom?._id] });
 
     const sId = member._id.toString();
     const tId = tugas._id.toString();
@@ -134,6 +149,33 @@ describe('Academic Actions Tests (Tugas & Nilai)', () => {
     // Cek Jumlah Data: Harus tetap 1, tidak boleh duplikat
     const totalData = await Nilai.countDocuments({});
     expect(totalData).toBe(1);
+  });
+
+  it('Guru hanya bisa menilai siswa pada kelas dengan assignment aktif dan merekam audit', async () => {
+    mockSessionUser = { email: 'guru@test.com', role: 'guru' };
+    const classroom = await Classroom.findOne({ tenant_id: tenantId });
+    const member = await Member.create({ nama_lengkap: 'Siti', nis: '222', kelas: 'X 1', tenant_id: tenantId, classroom_id: classroom?._id });
+    const task = await Tugas.create({ judul: 'Tugas Guru', kelas: 'X 1', deadline: new Date(), tenant_id: tenantId, classroom_ids: [classroom?._id] });
+
+    const denied = await inputNilaiAction(member._id.toString(), task._id.toString(), 80);
+    expect(denied.success).toBe(false);
+    expect(await Nilai.countDocuments({})).toBe(0);
+
+    await TeacherClassAssignment.create({
+      tenant_id: tenantId,
+      teacher_user_id: new mongoose.Types.ObjectId(mockActorId),
+      classroom_id: classroom?._id,
+      mata_pelajaran: 'Fisika',
+      is_active: true,
+    });
+
+    const allowed = await inputNilaiAction(member._id.toString(), task._id.toString(), 80);
+    expect(allowed.success).toBe(true);
+    const audit = await GradeAudit.findOne({ tenant_id: tenantId, member_id: member._id, tugas_id: task._id }).lean();
+    expect(audit?.actor_user_id.toString()).toBe(mockActorId);
+    expect(audit?.nilai_sebelum).toBeNull();
+    expect(audit?.nilai_sesudah).toBe(80);
+    expect(audit?.actor_role).toBe('guru');
   });
 
 });

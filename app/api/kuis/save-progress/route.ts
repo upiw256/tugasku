@@ -3,6 +3,8 @@ import { connectDB } from '@/lib/db';
 import { PengerjaanKuis } from '@/models';
 import { auth } from '@/lib/auth';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
+import { Member, SoalPG } from '@/models';
 
 
 export async function POST(req: Request) {
@@ -13,23 +15,36 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
-    const { kuis_id, member_id, jawaban } = await req.json();
+    const { kuis_id, jawaban } = await req.json();
+    const tenant = await requireTenantContext();
+    const member_id = tenant.memberId;
 
     if (!kuis_id || !member_id) {
       return NextResponse.json({ error: 'Missing data' }, { status: 400 });
     }
 
     // CEK STATUS KUIS
-    const { SoalPG } = await import('@/models');
-    const kuis = await SoalPG.findById(kuis_id).lean();
+    const kuis = await SoalPG.findOne({ _id: kuis_id, tenant_id: tenant.tenantId }).lean();
+    if (!kuis) return NextResponse.json({ error: 'Kuis tidak ditemukan' }, { status: 404 });
+    const member = await Member.findOne({ _id: member_id, tenant_id: tenant.tenantId }).select('kelas').lean();
+    const quizClasses = Array.isArray(kuis.kelas) ? kuis.kelas : [kuis.kelas];
+    if (!member || !quizClasses.includes(member.kelas)) {
+      return NextResponse.json({ error: 'Kuis tidak tersedia untuk kelas Anda' }, { status: 403 });
+    }
     if (kuis?.status_manual === 'CLOSED') {
        return NextResponse.json({ error: 'Closed' }, { status: 403 });
     }
 
+    const existing = await PengerjaanKuis.findOne({ kuis_id, member_id, tenant_id: tenant.tenantId });
+    if (existing?.status === 'SUBMITTED') {
+      return NextResponse.json({ error: 'Kuis sudah dikumpulkan' }, { status: 403 });
+    }
+
     // Upsert pengerjaan kuis
     const updated = await PengerjaanKuis.findOneAndUpdate(
-      { kuis_id, member_id },
+      { kuis_id, member_id, tenant_id: tenant.tenantId },
       { 
+        tenant_id: tenant.tenantId,
         jawaban, 
         last_updated: new Date(),
         status: 'DRAFT' 

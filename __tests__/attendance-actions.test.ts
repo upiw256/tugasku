@@ -18,11 +18,16 @@ jest.mock('@/lib/db', () => ({
 }));
 
 let mockSessionUser = { email: 'siswa@test.com', role: 'siswa' };
+const tenantId = new mongoose.Types.ObjectId();
 
 jest.mock('@/lib/auth', () => ({
   auth: jest.fn(() => Promise.resolve({
     user: mockSessionUser
   }))
+}));
+
+jest.mock('@/lib/tenant-context', () => ({
+  requireTenantContext: jest.fn(async () => ({ tenantId: tenantId.toString(), role: mockSessionUser.role, userId: 'test-user', memberId: null })),
 }));
 
 describe('Attendance Actions Tests', () => {
@@ -44,6 +49,7 @@ describe('Attendance Actions Tests', () => {
       nama_lengkap: 'Budi Santoso',
       nis: '12345',
       kelas: 'X 1'
+      , tenant_id: tenantId
     });
     studentId = newMember._id.toString();
 
@@ -52,6 +58,7 @@ describe('Attendance Actions Tests', () => {
       password: md5('123456'),
       role: 'siswa',
       member_id: newMember._id
+      , tenant_id: tenantId
     });
   });
 

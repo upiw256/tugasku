@@ -1,11 +1,14 @@
 import { connectDB } from '@/lib/db';
 import { Nilai, Tugas, Member } from '@/models';
 import Link from 'next/link';
+import { auth } from '@/lib/auth';
 import ImagePreview from '@/components/ui/ImagePreview';
+import { requireTenantContext } from '@/lib/tenant-context';
 import SmartNote from '@/components/ui/LinkPreview';
 import QuickGrade from '@/components/ui/QuickGrade';
 import OfflineGradeManager from '@/components/admin/OfflineGradeManager';
 import StaggerList from '@/components/ui/StaggerList';
+import { getTeacherClassroomIds, teacherCanAccessTaskClass, getTeacherTaskManagementScope, teacherCanManageTask } from '@/lib/teacher-access';
 
 const formatDate = (date: Date) => {
   if (!date) return '-';
@@ -33,15 +36,26 @@ export default async function HalamanPengumpulan({
   params: Promise<{ id: string }>,
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
+  const session = await auth();
+  if (!session || (session.user.role !== 'admin' && session.user.role !== 'guru')) return <div className="p-8">Akses ditolak.</div>;
   await connectDB();
+  const tenant = await requireTenantContext();
   const { id: tugasId } = await params;
 
   if (!tugasId.match(/^[0-9a-fA-F]{24}$/)) {
     return <div className="p-8 text-red-500 font-bold">⚠️ ID Tugas tidak valid.</div>;
   }
 
-  const tugas = await Tugas.findById(tugasId);
+  const tugas = await Tugas.findOne({ _id: tugasId, tenant_id: tenant.tenantId });
   if (!tugas) return <div className="p-8 text-gray-500">Tugas Tidak Ditemukan</div>;
+
+  const assignedClassroomIds = session.user.role === 'guru'
+    ? await getTeacherClassroomIds(tenant.tenantId, tenant.userId)
+    : null;
+  if (assignedClassroomIds) {
+    const taskScope = await getTeacherTaskManagementScope(tenant.tenantId, tenant.userId);
+    if (!teacherCanManageTask(taskScope, tugas)) return <div className="p-8 text-gray-500">Tugas Tidak Ditemukan</div>;
+  }
 
   const isOffline = tugas.tipe_pengumpulan === 'offline';
   
@@ -50,10 +64,12 @@ export default async function HalamanPengumpulan({
   if (isOffline) {
     // Ambil semua siswa di kelas yang ditentukan
     const classes = Array.isArray(tugas.kelas) ? tugas.kelas : [tugas.kelas];
-    const allStudents = await Member.find({ kelas: { $in: classes } }).sort({ nama_lengkap: 1 }).lean();
+    const studentQuery: any = { tenant_id: tenant.tenantId, kelas: { $in: classes } };
+    if (assignedClassroomIds) studentQuery.classroom_id = { $in: [...assignedClassroomIds] };
+    const allStudents = await Member.find(studentQuery).sort({ nama_lengkap: 1 }).lean();
     
     // Ambil nilai yang sudah ada
-    const existingGrades = await Nilai.find({ tugas_id: tugasId }).lean();
+    const existingGrades = await Nilai.find({ tugas_id: tugasId, tenant_id: tenant.tenantId }).lean();
     const gradesMap = new Map(existingGrades.map(g => [g.member_id.toString(), g]));
 
     // Gabungkan: Setiap siswa harus muncul
@@ -72,17 +88,20 @@ export default async function HalamanPengumpulan({
       };
     });
   } else {
-    displayData = await Nilai.find({ tugas_id: tugasId })
-      .populate('member_id')
+    displayData = await Nilai.find({ tugas_id: tugasId, tenant_id: tenant.tenantId })
+      .populate({ path: 'member_id', match: { tenant_id: tenant.tenantId } })
       .sort({ tanggal_mengumpulkan: -1 })
       .lean();
+    if (assignedClassroomIds) {
+      displayData = displayData.filter((grade: any) => grade.member_id && teacherCanAccessTaskClass(assignedClassroomIds, grade.member_id, tugas));
+    }
   }
 
   return (
     <div className="space-y-6 pb-20 md:pb-10">
       <div className="flex justify-between items-start px-2 md:px-0">
         <div>
-          <Link href="/admin/tugas" className="text-xs text-foreground/40 hover:text-primary-500 mb-2 inline-flex items-center gap-1">
+          <Link href={session.user.role === 'guru' ? '/guru?view=tugas' : '/admin/tugas'} className="text-xs text-foreground/40 hover:text-primary-500 mb-2 inline-flex items-center gap-1">
             ← Kembali
           </Link>
           <h1 className="text-xl md:text-2xl font-bold text-foreground leading-tight">{tugas.judul}</h1>

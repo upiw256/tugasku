@@ -7,13 +7,13 @@ import { Absensi, Member } from '@/models';
 
 // PUT /api/v1/absensi/upsert (Admin only)
 export const PUT = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx) => {
     const body = await req.json();
     const data = AbsensiUpsertSchema.parse(body);
 
     await connectDB();
 
-    const member = await Member.findById(data.member_id);
+    const member = await Member.findOne({ _id: data.member_id, tenant_id: ctx.tenantId });
     if (!member) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -22,10 +22,11 @@ export const PUT = createApiHandler(
     dateObj.setHours(0, 0, 0, 0);
 
     const record = await Absensi.findOneAndUpdate(
-      { member_id: data.member_id, tanggal: dateObj },
+      { member_id: data.member_id, tanggal: dateObj, tenant_id: ctx.tenantId },
       {
         status: data.status,
         waktu: new Date(),
+        tenant_id: ctx.tenantId,
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );

@@ -3,6 +3,7 @@ import { writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 import { auth } from '@/lib/auth';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 // Route Segment Config untuk App Router - naikkan limit body
 export const maxDuration = 60; // timeout 60 detik untuk upload besar
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
     if (!session || (session.user.role !== 'admin' && session.user.role !== 'guru')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const tenant = await requireTenantContext();
 
     const formData = await req.formData();
     const file = formData.get('file') as File;
@@ -27,8 +29,8 @@ export async function POST(req: Request) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Pastikan folder public/uploads ada
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads');
+    // Simpan di luar public agar unduhan melewati pemeriksaan tenant.
+    const uploadDir = path.join(process.cwd(), 'private_uploads', tenant.tenantId!);
     console.log(`📂 Upload directory: ${uploadDir}`);
     
     try {
@@ -49,7 +51,7 @@ export async function POST(req: Request) {
     await writeFile(filePath, buffer);
     console.log(`✅ File berhasil ditulis: ${filePath}`);
 
-    const fileUrl = `/uploads/${uniqueName}`;
+    const fileUrl = `/api/uploads/${tenant.tenantId}/${uniqueName}`;
 
     return NextResponse.json({ url: fileUrl });
   } catch (error: any) {

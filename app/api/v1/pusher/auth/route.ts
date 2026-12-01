@@ -15,8 +15,10 @@ export const POST = createApiHandler(
     const socketId = String(form.get('socket_id') ?? '');
     const channelName = String(form.get('channel_name') ?? '');
     const match = channelName.match(/^presence-materi-([a-f\d]{24})$/i);
+    const logsMatch = channelName.match(/^private-admin-logs-([a-f\d]{24})$/i);
+    const schoolMatch = channelName.match(/^private-sekolah-([a-f\d]{24})$/i);
 
-    if (!/^\d+\.\d+$/.test(socketId) || !match) {
+    if (!/^\d+\.\d+$/.test(socketId) || (!match && !logsMatch && !schoolMatch)) {
       return apiError('Parameter otorisasi Pusher tidak valid', 'VALIDATION_ERROR', 400);
     }
 
@@ -29,12 +31,26 @@ export const POST = createApiHandler(
     }
 
     await connectDB();
+    if (schoolMatch) {
+      if (ctx.tenantId !== schoolMatch[1]) return apiError('Akses ditolak', 'FORBIDDEN', 403);
+      return NextResponse.json(pusherServer.authorizeChannel(socketId, channelName));
+    }
+    if (logsMatch) {
+      if (ctx.user?.role !== 'admin' || ctx.tenantId !== logsMatch[1]) {
+        return apiError('Akses ditolak', 'FORBIDDEN', 403);
+      }
+      return NextResponse.json(pusherServer.authorizeChannel(socketId, channelName));
+    }
+    if (!match) {
+      return apiError('Channel Pusher tidak valid', 'VALIDATION_ERROR', 400);
+    }
+    if (!match) return apiError('Channel Pusher tidak valid', 'VALIDATION_ERROR', 400);
     const materiId = match[1];
     if (!mongoose.isValidObjectId(materiId)) {
       return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
     }
 
-    const materi = await Materi.findById(materiId).lean();
+    const materi = await Materi.findOne({ _id: materiId, tenant_id: ctx.tenantId }).lean();
     if (!materi) {
       return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -45,7 +61,7 @@ export const POST = createApiHandler(
 
     if (user.role === 'siswa') {
       if (user.member_id) {
-        const member = await Member.findById(user.member_id).lean();
+        const member = await Member.findOne({ _id: user.member_id, tenant_id: ctx.tenantId }).lean();
         if (member) {
           displayName = member.nama_lengkap || displayName;
           studentClass = member.kelas || studentClass;
@@ -76,7 +92,7 @@ export const POST = createApiHandler(
   {
     requireApiKey: true,
     authRequired: true,
-    roles: ['admin', 'siswa'],
+    roles: ['admin', 'guru', 'siswa'],
     rateLimit: 120,
   }
 );

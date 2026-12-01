@@ -2,8 +2,12 @@ import { connectDB } from '@/lib/db';
 import { Member, Nilai, Tugas } from '@/models';
 import { NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
+import { auth } from '@/lib/auth';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export async function GET(request: Request) {
+  const session = await auth();
+  if (session?.user?.role !== 'admin') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { searchParams } = new URL(request.url);
   const kelas = searchParams.get('kelas');
 
@@ -12,13 +16,15 @@ export async function GET(request: Request) {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil Siswa di Kelas Tersebut
-  const students = await Member.find({ kelas }).sort({ nama_lengkap: 1 }).lean();
+  const students = await Member.find({ kelas, tenant_id: tenant.tenantId }).sort({ nama_lengkap: 1 }).lean();
 
   // 2. Ambil Daftar Tugas Khusus Kelas Tersebut
   // Logic: Tugas yang kelasnya string persis "X 1" ATAU array mengandung "X 1"
   const tasks = await Tugas.find({
+    tenant_id: tenant.tenantId,
     $or: [
       { kelas: kelas },
       { kelas: { $in: [kelas] } }
@@ -27,7 +33,7 @@ export async function GET(request: Request) {
 
   // 3. Ambil Semua Nilai dari siswa-siswa tersebut
   const studentIds = students.map((s: any) => s._id);
-  const grades = await Nilai.find({ member_id: { $in: studentIds } }).lean();
+  const grades = await Nilai.find({ tenant_id: tenant.tenantId, member_id: { $in: studentIds } }).lean();
 
   // 4. Setup Excel
   const workbook = new ExcelJS.Workbook();

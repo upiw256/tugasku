@@ -5,12 +5,12 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import ResetPasswordButton from '@/components/ui/ResetPasswordButton';
 import DeleteStudentButton from '@/components/ui/DeleteStudentButton';
-import Pagination from '@/components/ui/Pagination';
 import GivePointButton from '@/components/admin/GivePointButton';
 import KelasFilter from '@/components/admin/KelasFilter';
 // Import komponen baru
 import DownloadAkunSiswa from '@/components/admin/DownloadButton';
 import SiswaTable from '@/components/admin/SiswaTable';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function DataSiswaPage({
   searchParams,
@@ -19,6 +19,7 @@ export default async function DataSiswaPage({
 }) {
   const session = await auth();
   if (session?.user?.role !== 'admin') redirect('/login');
+  const tenant = await requireTenantContext();
 
   await connectDB();
 
@@ -26,12 +27,10 @@ export default async function DataSiswaPage({
   
   const query = params.q || '';
   const selectedKelas = params.kelas || '';
-  const page = Number(params.page) || 1;
   const LIMIT = 10;
-  const skip = (page - 1) * LIMIT;
 
   // Bangun Filter Query secara dinamis
-  const filter: any = {};
+  const filter: any = { tenant_id: tenant.tenantId };
   if (query) {
     filter.nama_lengkap = { $regex: query, $options: 'i' };
   }
@@ -41,14 +40,13 @@ export default async function DataSiswaPage({
 
   const students = await Member.find(filter)
     .sort({ kelas: 1, nama_lengkap: 1 })
-    .skip(skip)
     .limit(LIMIT);
     
   const totalStudents = await Member.countDocuments(filter);
   const totalPages = Math.ceil(totalStudents / LIMIT);
   
   // Ambil List Kelas dari Member (Karena Member yang punya data kelas lengkap)
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   const sortedClasses = distinctClasses.sort();
 
   return (
@@ -99,6 +97,9 @@ export default async function DataSiswaPage({
 
       {/* Tabel Data Siswa (Client Component untuk Interaktivitas Mobile) */}
       <SiswaTable 
+        query={query}
+        kelas={selectedKelas}
+        totalPages={totalPages}
         students={students.map((s: any) => ({
           _id: s._id.toString(),
           nis: s.nis,
@@ -109,7 +110,6 @@ export default async function DataSiswaPage({
         }))} 
       />
 
-      {totalPages > 1 && <Pagination totalPages={totalPages} />}
     </div>
   );
 }

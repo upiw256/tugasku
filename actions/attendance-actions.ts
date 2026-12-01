@@ -5,6 +5,7 @@ import { connectDB } from '@/lib/db';
 import { Absensi, Member, User } from '@/models'; // Pastikan import Absensi
 import { revalidatePath } from 'next/cache';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function doAttendanceAction() {
@@ -15,9 +16,10 @@ export async function doAttendanceAction() {
     }
 
     await connectDB();
+    const tenant = await requireTenantContext();
 
     // 1. Cari Data Member berdasarkan User yang login
-    const user = await User.findOne({ user: session.user.email }); // Asumsi email = username login
+    const user = await User.findOne({ user: session.user.email, tenant_id: tenant.tenantId }); // Asumsi email = username login
     if (!user || !user.member_id) {
       return { success: false, message: 'Data siswa tidak ditemukan' };
     }
@@ -29,6 +31,7 @@ export async function doAttendanceAction() {
     // 3. Cek apakah sudah absen hari ini?
     const existingLog = await Absensi.findOne({
       member_id: user.member_id,
+      tenant_id: tenant.tenantId,
       tanggal: today
     });
 
@@ -39,6 +42,7 @@ export async function doAttendanceAction() {
     // 4. Simpan Absensi Baru
     await Absensi.create({
       member_id: user.member_id,
+      tenant_id: tenant.tenantId,
       tanggal: today,
       waktu: new Date(),
       status: 'Hadir'
@@ -57,6 +61,10 @@ export async function doAttendanceAction() {
 export async function upsertAttendanceAction(memberId: string, dateStr: string, status: string) {
   try {
     await connectDB();
+    const tenant = await requireTenantContext();
+    if (tenant.role !== 'admin') return { success: false, message: 'Akses ditolak' };
+    const member = await Member.findOne({ _id: memberId, tenant_id: tenant.tenantId });
+    if (!member) return { success: false, message: 'Siswa tidak ditemukan' };
 
     // Ubah string tanggal (YYYY-MM-DD) menjadi Date object (Jam 00:00)
     const dateObj = new Date(dateStr);
@@ -64,10 +72,11 @@ export async function upsertAttendanceAction(memberId: string, dateStr: string, 
 
     // Cari kalau sudah ada update, kalau belum buat baru (upsert)
     await Absensi.findOneAndUpdate(
-      { member_id: memberId, tanggal: dateObj },
+      { member_id: memberId, tanggal: dateObj, tenant_id: tenant.tenantId },
       { 
         status: status,
         waktu: new Date(), // Update waktu pencatatan
+        tenant_id: tenant.tenantId,
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );

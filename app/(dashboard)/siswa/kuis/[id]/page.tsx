@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import { SoalPG, Member, PengerjaanKuis, User } from '@/models';
 import { redirect } from 'next/navigation';
 import QuizPengerjaan from '@/components/siswa/QuizPengerjaan';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function QuizDetailPage({ 
   params,
@@ -19,19 +20,20 @@ export default async function QuizDetailPage({
 
   const id = (await params).id;
   await connectDB();
+  const tenant = await requireTenantContext();
   
   // Ambil data User untuk mendapatkan member_id
-  const currentUser = await User.findById(session.user.id).lean();
+  const currentUser = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId }).lean();
   if (!currentUser || !currentUser.member_id) {
     return <div className="p-10 text-center">Profil siswa tidak terhubung. Silakan hubungi admin.</div>;
   }
 
-  const student = await Member.findById(currentUser.member_id).lean();
+  const student = await Member.findOne({ _id: currentUser.member_id, tenant_id: tenant.tenantId }).lean();
   if (!student) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan.</div>;
   }
 
-  const kuis = await SoalPG.findById(id).lean();
+  const kuis = await SoalPG.findOne({ _id: id, tenant_id: tenant.tenantId }).lean();
   if (!kuis) {
     return <div className="p-10 text-center">Kuis tidak ditemukan.</div>;
   }
@@ -71,7 +73,8 @@ export default async function QuizDetailPage({
   // Ambil atau buat status pengerjaan
   let pengerjaan = await PengerjaanKuis.findOne({ 
     kuis_id: kuis._id, 
-    member_id: student._id 
+    member_id: student._id,
+    tenant_id: tenant.tenantId,
   }).lean();
 
   if (pengerjaan?.status === 'SUBMITTED') {
@@ -94,6 +97,7 @@ export default async function QuizDetailPage({
     pengerjaan = await PengerjaanKuis.create({
       kuis_id: kuis._id,
       member_id: student._id,
+      tenant_id: tenant.tenantId,
       status: 'DRAFT',
       mulai_mengerjakan: new Date(),
       jawaban: {}

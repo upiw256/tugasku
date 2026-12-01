@@ -1,8 +1,9 @@
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
-import { Absensi, Member, Nilai, Tugas, User } from '@/models';
+import { Absensi, GradeAudit, Member, Nilai, Tugas, User } from '@/models';
 import { NextResponse } from 'next/server';
 import { encryptData } from '@/lib/crypto'; // Import helper
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export async function GET() {
   const session = await auth();
@@ -11,14 +12,17 @@ export async function GET() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   const backupData = {
     timestamp: new Date().toISOString(),
-    members: await Member.find({}).lean(),
-    tugas: await Tugas.find({}).lean(),
-    nilai: await Nilai.find({}).lean(),
-    absensi: await Absensi.find({}).lean(),
-    users: await User.find({}).lean(),
+    tenant_id: tenant.tenantId,
+    members: await Member.find({ tenant_id: tenant.tenantId }).lean(),
+    tugas: await Tugas.find({ tenant_id: tenant.tenantId }).lean(),
+    nilai: await Nilai.find({ tenant_id: tenant.tenantId }).lean(),
+    grade_audit: await GradeAudit.find({ tenant_id: tenant.tenantId }).lean(),
+    absensi: await Absensi.find({ tenant_id: tenant.tenantId }).lean(),
+    users: await User.find({ tenant_id: tenant.tenantId }).lean(),
   };
 
   // 1. Ubah JSON Object jadi String

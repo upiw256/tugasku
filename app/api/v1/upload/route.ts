@@ -26,7 +26,8 @@ export const POST = createApiHandler(
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads');
+    if (!ctx.tenantId) return apiError('Tenant tidak ditemukan', 'TENANT_REQUIRED', 403);
+    const uploadDir = path.join(process.cwd(), 'private_uploads', ctx.tenantId);
     await mkdir(uploadDir, { recursive: true }).catch(() => {});
 
     // Safe sanitized filename
@@ -38,7 +39,7 @@ export const POST = createApiHandler(
 
     await writeFile(destinationPath, buffer);
 
-    const fileUrl = `/uploads/${uniqueFileName}`;
+    const fileUrl = `/api/uploads/${ctx.tenantId}/${uniqueFileName}`;
 
     return apiSuccess({
       url: fileUrl,

@@ -22,15 +22,18 @@ import { getGuruList, getJadwalKelas } from "@/lib/jadwal-api";
 import { GuruMap, JadwalItem } from "@/types/jadwal";
 import JadwalHariIniWidget from "@/components/siswa/JadwalHariIniWidget";
 import { getSafeTaskId } from "@/lib/task-submission";
+import { requireTenantContext } from "@/lib/tenant-context";
+import mongoose from "mongoose";
 
 export default async function SiswaDashboard() {
   const session = await auth();
   if (!session || session.user.role !== "siswa") redirect("/login");
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil Data Akun User
-  const user = await User.findOne({ user: session.user.email });
+  const user = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
 
   if (!user) {
     return (
@@ -41,7 +44,9 @@ export default async function SiswaDashboard() {
   }
 
   // 2. Ambil Data Siswa (Member)
-  const student = await Member.findById(user.member_id);
+  const student = tenant.memberId
+    ? await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId })
+    : null;
   if (!student) {
     return (
       <div className="p-8 text-yellow-600">
@@ -55,19 +60,23 @@ export default async function SiswaDashboard() {
   today.setHours(0, 0, 0, 0);
   const absenToday = await Absensi.findOne({
     member_id: student._id,
+    tenant_id: tenant.tenantId,
     tanggal: today,
   });
 
   const totalHadir = await Absensi.countDocuments({
     member_id: student._id,
+    tenant_id: tenant.tenantId,
     status: "Hadir",
   });
   const totalSakit = await Absensi.countDocuments({
     member_id: student._id,
+    tenant_id: tenant.tenantId,
     status: "Sakit",
   });
   const totalIzin = await Absensi.countDocuments({
     member_id: student._id,
+    tenant_id: tenant.tenantId,
     status: "Izin",
   });
   const totalAlpha = await Absensi.countDocuments({
@@ -80,13 +89,14 @@ export default async function SiswaDashboard() {
 
   // 4. AMBIL SEMUA TUGAS (Tanpa Limit agar statistik akurat)
   const tasks = await Tugas.find({
+    tenant_id: tenant.tenantId,
     $or: [{ kelas: student.kelas }, { kelas: { $in: [student.kelas] } }],
   })
     .sort({ deadline: -1 }) // Urut dari yang paling baru
     .lean();
 
   // 5. Ambil Semua Nilai
-  const allGrades = await Nilai.find({ member_id: student._id }).lean();
+  const allGrades = await Nilai.find({ member_id: student._id, tenant_id: tenant.tenantId }).lean();
 
   // 6. Hitung Tugas Pending
   const pendingTasksCount = tasks.filter((t: any) => {
@@ -102,12 +112,14 @@ export default async function SiswaDashboard() {
   // 7. Ambil Hasil Kuis
   const quizResults = await PengerjaanKuis.find({
     member_id: student._id,
+    tenant_id: tenant.tenantId,
     status: "SUBMITTED",
   })
     .populate({
       path: "kuis_id",
       model: SoalPG,
       select: "judul",
+      match: { tenant_id: tenant.tenantId },
     })
     .sort({ selesai_mengerjakan: -1 })
     .lean();
@@ -128,7 +140,7 @@ export default async function SiswaDashboard() {
       : 0;
 
   // --- 8. AMBIL PENGUMUMAN (BARU) ---
-  const dataPengumuman = await Pengumuman.find({})
+  const dataPengumuman = await Pengumuman.find({ tenant_id: tenant.tenantId })
     .sort({ tanggal: -1 })
     .limit(5)
     .lean();
@@ -149,19 +161,26 @@ export default async function SiswaDashboard() {
 
   // --- 9. LOGIKA PERINGKAT (GLOBAL & KELAS) PAKE AGREGASI EFISIEN ---
   const leaderboardData = await Member.aggregate([
+    { $match: { tenant_id: new mongoose.Types.ObjectId(tenant.tenantId!) } },
     {
       $lookup: {
         from: "nilais",
-        localField: "_id",
-        foreignField: "member_id",
+        let: { memberId: "$_id" },
+        pipeline: [
+          { $match: { tenant_id: new mongoose.Types.ObjectId(tenant.tenantId!), $expr: { $eq: ["$member_id", "$$memberId"] } } },
+          { $project: { nilai: 1 } },
+        ],
         as: "tugas_data",
       },
     },
     {
       $lookup: {
         from: "pengerjaankuis",
-        localField: "_id",
-        foreignField: "member_id",
+        let: { memberId: "$_id" },
+        pipeline: [
+          { $match: { tenant_id: new mongoose.Types.ObjectId(tenant.tenantId!), $expr: { $eq: ["$member_id", "$$memberId"] } } },
+          { $project: { nilai: 1, status: 1 } },
+        ],
         as: "kuis_data",
       },
     },
@@ -222,6 +241,7 @@ export default async function SiswaDashboard() {
 
   // --- 10. LOG AKTIVITAS SISWA ---
   const initialLogsRaw = await LogAktivitasSiswa.find({
+    tenant_id: tenant.tenantId,
     nama_siswa: student.nama_lengkap,
   })
     .sort({ waktu: -1 })
@@ -229,8 +249,12 @@ export default async function SiswaDashboard() {
     .lean();
 
   const initialLogs = initialLogsRaw.map((log: any) => ({
-    ...log,
     _id: log._id.toString(),
+    nama_siswa: String(log.nama_siswa || ''),
+    kelas: String(log.kelas || ''),
+    kategori: log.kategori,
+    aksi: String(log.aksi || ''),
+    tipe: log.tipe,
     waktu: log.waktu
       ? typeof log.waktu === "string"
         ? log.waktu
@@ -540,6 +564,7 @@ export default async function SiswaDashboard() {
             <RealtimeLog
               initialLogs={initialLogs}
               studentNameFilter={student.nama_lengkap}
+              tenantId={tenant.tenantId!}
               role="siswa"
             />
           </div>
@@ -556,7 +581,7 @@ export default async function SiswaDashboard() {
 
           {/* 2. PAPAN PENGUMUMAN */}
           <div className="h-[400px]">
-            <AnnouncementBoard role="siswa" initialData={announcements} />
+            <AnnouncementBoard role="siswa" tenantId={tenant.tenantId} initialData={announcements} />
           </div>
 
           {/* 2. INFO CARD */}

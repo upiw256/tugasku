@@ -17,7 +17,7 @@ interface Group {
   ketua_id?: string;
 }
 
-export default function CreateGroupForm({ availableClasses }: { availableClasses: string[] }) {
+export default function CreateGroupForm({ availableClasses, redirectTo = '/admin/tugas-kelompok' }: { availableClasses: string[]; redirectTo?: string }) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -147,7 +147,7 @@ export default function CreateGroupForm({ availableClasses }: { availableClasses
     const res = await createKelompokAction(formData);
 
     if (res.success) {
-      router.push('/admin/tugas-kelompok');
+      router.push(redirectTo);
       router.refresh();
     } else {
       setError(res.message);

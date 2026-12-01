@@ -12,7 +12,7 @@ export const PUT = createApiHandler(
     const { old_password, new_password } = ChangePasswordSchema.parse(body);
 
     await connectDB();
-    const userDoc = await User.findById(ctx.user!.sub);
+    const userDoc = await User.findOne({ _id: ctx.user!.sub, tenant_id: ctx.tenantId });
     if (!userDoc) {
       return apiError('User tidak ditemukan', 'NOT_FOUND', 404);
     }

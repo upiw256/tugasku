@@ -17,7 +17,7 @@ interface Task {
   is_active: boolean;
 }
 
-export default function TugasTable({ tasks }: { tasks: Task[] }) {
+export default function TugasTable({ tasks, managementBase = '/admin/tugas' }: { tasks: Task[]; managementBase?: string }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const toggleExpand = (id: string) => {
@@ -127,7 +127,7 @@ export default function TugasTable({ tasks }: { tasks: Task[] }) {
                           Cek Data
                        </Link>
                        <Link
-                          href={`/admin/tugas/${t._id}`}
+                          href={managementBase === '/admin/tugas' ? `${managementBase}/${t._id}` : `/guru?view=tugas&task=${t._id}`}
                           className="text-blue-500 hover:text-blue-400 font-black text-[10px] uppercase tracking-widest"
                        >
                           Edit
@@ -168,7 +168,7 @@ export default function TugasTable({ tasks }: { tasks: Task[] }) {
                              
                              <div className="grid grid-cols-2 gap-3">
                                 <Link
-                                   href={`/admin/tugas/${t._id}`}
+                                   href={managementBase === '/admin/tugas' ? `${managementBase}/${t._id}` : `/guru?view=tugas&task=${t._id}`}
                                    className="flex items-center justify-center gap-2 bg-blue-500/10 text-blue-500 border border-blue-500/20 p-3 rounded-xl font-black text-xs uppercase tracking-widest"
                                 >
                                    ✏️ Edit

@@ -1,9 +1,10 @@
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
-import { Materi, Member, User } from '@/models';
+import { Materi, Member } from '@/models';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function SiswaMateriPage() {
   const session = await auth();
@@ -13,20 +14,20 @@ export default async function SiswaMateriPage() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
   
   // Ambil data siswa untuk tahu kelasnya
-  const user = await User.findOne({ user: session.user.email });
-  if (!user || !user.member_id) {
+  if (!tenant.memberId) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan. Hubungi Admin.</div>;
   }
   
-  const student = await Member.findById(user.member_id).lean();
+  const student = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId }).lean();
   if (!student) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan.</div>;
   }
 
   // Ambil materi yang sesuai dengan kelas siswa
-  const materi = await Materi.find({ 
+  const materi = await Materi.find({ tenant_id: tenant.tenantId,
     $or: [
       { kelas: student.kelas },
       { kelas: { $in: [student.kelas] } }

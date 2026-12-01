@@ -10,9 +10,11 @@ const normalizeClass = (value: unknown) =>
   String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 async function getStudentClass(ctx: ApiContext) {
-  if (ctx.user?.kelas) return ctx.user.kelas;
-  if (ctx.user?.member_id) {
-    const member = await Member.findById(ctx.user.member_id).lean();
+  if (ctx.user?.member_id && ctx.tenantId) {
+    const member = await Member.findOne({
+      _id: ctx.user.member_id,
+      tenant_id: ctx.tenantId,
+    }).lean();
     return member?.kelas || '';
   }
   return '';
@@ -36,10 +38,14 @@ export const GET = createApiHandler(
     }
 
     await connectDB();
-    const materi = await Materi.findById(materiId).lean();
+    const materi = await Materi.findOne({ _id: materiId, tenant_id: ctx.tenantId }).lean();
     if (!materi) return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
 
-    const query: { materi_id: string; $or?: Array<{ role_pengirim?: { $in: string[] }; kelas_siswa?: string }> } = { materi_id: materiId };
+    const query: {
+      materi_id: string;
+      tenant_id: string | null;
+      $or?: Array<{ role_pengirim?: { $in: string[] }; kelas_siswa?: string }>;
+    } = { materi_id: materiId, tenant_id: ctx.tenantId };
     if (ctx.user?.role === 'siswa') {
       const studentClass = await getStudentClass(ctx);
       if (!studentCanAccessMaterial(materi, studentClass)) {
@@ -54,7 +60,7 @@ export const GET = createApiHandler(
     const comments = await MateriComment.find(query).sort({ dibuat_pada: 1 }).lean();
     const emails = [...new Set(comments.map((comment) => comment.user_email).filter(Boolean))];
     const users = emails.length
-      ? await User.find({ user: { $in: emails } }).select('_id user').lean()
+      ? await User.find({ user: { $in: emails }, tenant_id: ctx.tenantId }).select('_id user').lean()
       : [];
     const userIdByEmail = new Map(users.map((user) => [user.user, user._id.toString()]));
 
@@ -92,7 +98,7 @@ export const POST = createApiHandler(
     if (!isi) return apiError('Komentar tidak boleh kosong', 'VALIDATION_ERROR', 400);
 
     await connectDB();
-    const materi = await Materi.findById(data.materi_id).lean();
+    const materi = await Materi.findOne({ _id: data.materi_id, tenant_id: ctx.tenantId }).lean();
     if (!materi) return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
 
     const user = ctx.user!;
@@ -104,12 +110,17 @@ export const POST = createApiHandler(
         return apiError('Anda tidak memiliki akses ke diskusi materi ini', 'FORBIDDEN', 403);
       }
       if (user.member_id) {
-        const member = await Member.findById(user.member_id).lean();
+        const member = await Member.findOne({
+          _id: user.member_id,
+          tenant_id: ctx.tenantId,
+        }).lean();
+        if (!member) return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
         senderName = member?.nama_lengkap || senderName;
       }
     }
 
     const comment = await MateriComment.create({
+      tenant_id: ctx.tenantId,
       materi_id: data.materi_id,
       user_id: String(user.sub),
       user_email: user.email,

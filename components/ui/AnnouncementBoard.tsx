@@ -9,10 +9,11 @@ import { MascotEmptyState } from '@/components/ui/Mascot';
 
 interface Props {
   role: string;     // 'admin' atau 'siswa'
+  tenantId: string;
   initialData: any[]; // Data awal dari Server Component
 }
 
-export default function AnnouncementBoard({ role, initialData }: Props) {
+export default function AnnouncementBoard({ role, tenantId, initialData }: Props) {
   const [loading, setLoading] = useState(false);
   const [permission, setPermission] = useState('default');
   
@@ -38,8 +39,8 @@ export default function AnnouncementBoard({ role, initialData }: Props) {
   // --- 2. LOGIKA REALTIME (PUSHER) ---
   useEffect(() => {
     try {
-      // Subscribe ke channel 'sekolah-channel'
-      const channel = pusherClient.subscribe('sekolah-channel');
+      const channelName = `private-sekolah-${tenantId}`;
+      const channel = pusherClient.subscribe(channelName);
 
       // a. Dengarkan event 'info-baru' (Pengumuman baru dibuat)
       const handleNewAnnouncement = (data: any) => {
@@ -113,7 +114,7 @@ export default function AnnouncementBoard({ role, initialData }: Props) {
           channel.unbind('info-baru', handleNewAnnouncement);
           channel.unbind('hapus-info', handleDeleteAnnouncement);
           channel.unbind('update-info', handleUpdateAnnouncement);
-          pusherClient.unsubscribe('sekolah-channel');
+          pusherClient.unsubscribe(channelName);
         } catch (cleanupErr) {
           console.error('[Pusher Cleanup Error]:', cleanupErr);
         }
@@ -121,7 +122,7 @@ export default function AnnouncementBoard({ role, initialData }: Props) {
     } catch (pusherSubscribeErr) {
       console.warn('[Pusher Subscribe Warning]:', pusherSubscribeErr);
     }
-  }, [role]);
+  }, [role, tenantId]);
 
   // --- 3. HANDLER: Request Izin Notifikasi ---
   const requestPermission = () => {

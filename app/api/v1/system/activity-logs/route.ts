@@ -6,7 +6,7 @@ import { LogAktivitasSiswa } from '@/models';
 
 // GET /api/v1/system/activity-logs (Admin only)
 export const GET = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx) => {
     await connectDB();
     const searchParams = req.nextUrl.searchParams;
 
@@ -15,7 +15,7 @@ export const GET = createApiHandler(
     const kategori = searchParams.get('kategori');
     const tipe = searchParams.get('tipe');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
     if (kategori) query.kategori = kategori;
     if (tipe) query.tipe = tipe;
 

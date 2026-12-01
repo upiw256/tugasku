@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { createApiHandler, ApiContext } from '@/lib/api/handler';
-import { apiPaginated, apiSuccess } from '@/lib/api/response';
+import { apiPaginated, apiSuccess, apiError } from '@/lib/api/response';
 import { CreateKelompokSchema } from '@/lib/api/validation';
 import { connectDB } from '@/lib/db';
-import { Kelompok } from '@/models';
+import { Kelompok, Member, Tugas } from '@/models';
 
 // GET /api/v1/kelompok
 export const GET = createApiHandler(
@@ -16,9 +16,15 @@ export const GET = createApiHandler(
     const kelasParam = searchParams.get('kelas');
     const tugasId = searchParams.get('tugas_id');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
-    const targetKelas = ctx.user?.role === 'siswa' ? ctx.user.kelas : kelasParam;
+    let targetKelas = kelasParam;
+    if (ctx.user?.role === 'siswa') {
+      if (!ctx.user.member_id) return apiError('Profil siswa tidak terhubung', 'FORBIDDEN', 403);
+      const member = await Member.findOne({ _id: ctx.user.member_id, tenant_id: ctx.tenantId }).select('kelas').lean();
+      if (!member) return apiError('Profil siswa tidak ditemukan', 'FORBIDDEN', 403);
+      targetKelas = member.kelas;
+    }
     if (targetKelas && targetKelas !== '-') {
       query.kelas = targetKelas;
     }
@@ -29,8 +35,8 @@ export const GET = createApiHandler(
 
     const total = await Kelompok.countDocuments(query);
     const groups = await Kelompok.find(query)
-      .populate('ketua', 'nis nama_lengkap kelas')
-      .populate('anggota', 'nis nama_lengkap kelas')
+      .populate({ path: 'ketua', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap kelas' })
+      .populate({ path: 'anggota', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap kelas' })
       .sort({ nama_kelompok: 1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -64,11 +70,16 @@ export const GET = createApiHandler(
 
 // POST /api/v1/kelompok (Admin only)
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx: ApiContext) => {
     const body = await req.json();
     const data = CreateKelompokSchema.parse(body);
 
     await connectDB();
+    const task = data.tugas_id ? await Tugas.findOne({ _id: data.tugas_id, tenant_id: ctx.tenantId }).select('_id').lean() : null;
+    if (data.tugas_id && !task) return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
+    const memberIds = [...new Set([...(data.anggota_ids || []), ...(data.ketua_id ? [data.ketua_id] : [])])];
+    const members = await Member.find({ _id: { $in: memberIds }, tenant_id: ctx.tenantId, kelas: data.kelas.trim() }).select('_id').lean();
+    if (members.length !== memberIds.length) return apiError('Anggota kelompok tidak valid untuk tenant ini', 'VALIDATION_ERROR', 400);
 
     const newGroup = await Kelompok.create({
       tugas_id: data.tugas_id,
@@ -76,6 +87,7 @@ export const POST = createApiHandler(
       kelas: data.kelas.trim(),
       ketua: data.ketua_id || undefined,
       anggota: data.anggota_ids || [],
+      tenant_id: ctx.tenantId,
     });
 
     return apiSuccess({

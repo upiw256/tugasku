@@ -7,7 +7,7 @@ declare module "next-auth" {
   interface Session {
     user: {
       /** Role user (admin/siswa/guru) */
-      role?: string
+      role?: "admin" | "guru" | "siswa"
       /** ID dari database */
       id?: string
       /** ID Member dari database */
@@ -16,7 +16,7 @@ declare module "next-auth" {
   }
 
   interface User {
-    role?: string
+    role?: "admin" | "guru" | "siswa"
     id?: string
     member_id?: string
   }
@@ -24,7 +24,7 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
-    role?: string
+    role?: "admin" | "guru" | "siswa"
     id?: string
     member_id?: string
   }

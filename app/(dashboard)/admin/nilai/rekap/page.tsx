@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import AnimatedNumber from '@/components/ui/AnimatedNumber';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function RekapNilaiPage({ 
   searchParams 
@@ -15,11 +16,12 @@ export default async function RekapNilaiPage({
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
   const params = await searchParams;
   const selectedKelas = params.kelas || '';
 
   // 1. Ambil List Kelas
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   const sortedClasses = distinctClasses.sort();
 
   // 2. Logic Data Table
@@ -29,10 +31,11 @@ export default async function RekapNilaiPage({
 
   if (selectedKelas) {
     // A. Ambil Siswa
-    students = await Member.find({ kelas: selectedKelas }).sort({ nama_lengkap: 1 }).lean();
+    students = await Member.find({ tenant_id: tenant.tenantId, kelas: selectedKelas }).sort({ nama_lengkap: 1 }).lean();
 
     // B. Ambil Tugas Kelas Ini
     tasks = await Tugas.find({
+        tenant_id: tenant.tenantId,
         $or: [
           { kelas: selectedKelas },
           { kelas: { $in: [selectedKelas] } }
@@ -41,7 +44,7 @@ export default async function RekapNilaiPage({
 
     // C. Ambil Semua Nilai Siswa Tersebut
     const studentIds = students.map((s: any) => s._id);
-    const grades = await Nilai.find({ member_id: { $in: studentIds } }).lean();
+    const grades = await Nilai.find({ tenant_id: tenant.tenantId, member_id: { $in: studentIds } }).lean();
 
     // D. Mapping Nilai biar gampang akses di Table
     grades.forEach((g: any) => {

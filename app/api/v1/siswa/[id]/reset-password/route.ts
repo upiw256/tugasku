@@ -21,13 +21,13 @@ export const POST = createApiHandler(
     }
 
     await connectDB();
-    const member = await Member.findById(id);
+    const member = await Member.findOne({ _id: id, tenant_id: ctx.tenantId });
     if (!member) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
 
     const updatedUser = await User.findOneAndUpdate(
-      { member_id: id },
+      { member_id: id, tenant_id: ctx.tenantId },
       { password: md5(newPassword) },
       { new: true }
     );

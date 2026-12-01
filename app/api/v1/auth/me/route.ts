@@ -7,9 +7,14 @@ import { User } from '@/models';
 export const GET = createApiHandler(
   async (_req: NextRequest, ctx: ApiContext) => {
     await connectDB();
-    const userDoc = await User.findById(ctx.user!.sub).populate('member_id');
+    const userDoc = await User.findOne({ _id: ctx.user!.sub, tenant_id: ctx.tenantId })
+      .populate({ path: 'member_id', match: { tenant_id: ctx.tenantId } });
     if (!userDoc) {
       return apiError('User tidak ditemukan', 'NOT_FOUND', 404);
+    }
+
+    if (userDoc.role === 'siswa' && (!userDoc.member_id || typeof userDoc.member_id !== 'object')) {
+      return apiError('Profil siswa tidak ditemukan pada sekolah ini', 'MEMBER_NOT_FOUND', 403);
     }
 
     const memberData = userDoc.member_id && typeof userDoc.member_id === 'object'
@@ -20,6 +25,7 @@ export const GET = createApiHandler(
       id: userDoc._id,
       username: userDoc.user,
       role: userDoc.role,
+      tenant_id: userDoc.tenant_id?.toString() || null,
       member: memberData ? {
         id: (memberData as any)._id,
         nis: (memberData as any).nis,

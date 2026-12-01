@@ -1,10 +1,49 @@
 import mongoose, { Schema, model, models } from 'mongoose';
 
 // 1. Schema untuk Data Siswa (Members)
+const ClassroomSchema = new Schema({
+  nama: { type: String, required: true, trim: true },
+  key: { type: String, required: true, trim: true },
+  tingkat: { type: String, enum: ['X', 'XI', 'XII', 'other'], default: 'other' },
+  wali_kelas: { type: String, trim: true, default: '' },
+  nama_lama: { type: [String], default: [] },
+  created_at: { type: Date, default: Date.now },
+}, { timestamps: false });
+ClassroomSchema.index({ key: 1 }, { unique: true });
+
+const TeacherSchema = new Schema({
+  user_id: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  nama: { type: String, required: true, trim: true },
+  kode_guru: { type: String, trim: true },
+  dapodik_ptk_id: { type: String, trim: true },
+  created_at: { type: Date, default: Date.now },
+}, { timestamps: false });
+TeacherSchema.index(
+  { dapodik_ptk_id: 1 },
+  { unique: true, partialFilterExpression: { dapodik_ptk_id: { $type: 'string' } } },
+);
+
+const TeacherClassAssignmentSchema = new Schema({
+  teacher_user_id: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  classroom_id: { type: Schema.Types.ObjectId, ref: 'Classroom', required: true, index: true },
+  mata_pelajaran: { type: String, trim: true, default: '' },
+  jam_mengajar_per_minggu: { type: Number, min: 0, default: 0 },
+  source: { type: String, enum: ['manual', 'dapodik'], default: 'manual' },
+  valid_from: { type: Date, default: Date.now },
+  valid_until: { type: Date, default: null },
+  is_active: { type: Boolean, default: true, index: true },
+}, { timestamps: false });
+TeacherClassAssignmentSchema.index(
+  { teacher_user_id: 1, classroom_id: 1, mata_pelajaran: 1 },
+  { unique: true },
+);
+
 const MemberSchema = new Schema({
   nis: { type: String, required: true, unique: true },
+  dapodik_id: { type: String, unique: true, sparse: true },
   nama_lengkap: { type: String, required: true },
   kelas: { type: String, required: true },
+  classroom_id: { type: Schema.Types.ObjectId, ref: 'Classroom', index: true },
   jenis_kelamin: { type: String, enum: ['L', 'P'] },
   poin_keaktifan: { type: Number, default: 0 },
 }, { timestamps: false });
@@ -13,7 +52,7 @@ const MemberSchema = new Schema({
 const UserSchema = new Schema({
   user: { type: String, required: true, unique: true }, // Email/Username
   password: { type: String, required: true }, // Password MD5
-  role: { type: String, enum: ['admin', 'siswa'], default: 'siswa' },
+  role: { type: String, enum: ['admin', 'guru', 'siswa'], default: 'siswa' },
   member_id: { type: Schema.Types.ObjectId, ref: 'Member' }, // Nyambung ke Member
 }, { timestamps: false });
 
@@ -28,9 +67,11 @@ const ExpoPushTokenSchema = new Schema({
 // 3. Schema untuk Tugas
 const TugasSchema = new Schema({
   judul: { type: String, required: true },
+  mata_pelajaran: { type: String, trim: true, default: '' },
   deskripsi: String,
   deadline: { type: Date, required: true },
   kelas: { type: Schema.Types.Mixed, required: true },
+  classroom_ids: [{ type: Schema.Types.ObjectId, ref: 'Classroom' }],
   is_active: { type: Boolean, default: true }, // Kolom gembok
   tipe_pengumpulan: { 
     type: String, 
@@ -77,9 +118,11 @@ const announcementSchema = new mongoose.Schema({
 
 const tugasSchema = new mongoose.Schema({
   judul: { type: String, required: true },
+  mata_pelajaran: { type: String, trim: true, default: '' },
   deskripsi: { type: String },
   deadline: { type: Date, required: true },
   kelas: { type: mongoose.Schema.Types.Mixed, required: true },
+  classroom_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Classroom' }],
   is_active: { type: Boolean, default: true },
   tipe_pengumpulan: { 
     type: String, 
@@ -111,6 +154,7 @@ const KelompokSchema = new mongoose.Schema({
   tugas_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Tugas' },
   nama_kelompok: { type: String, required: true },
   kelas: { type: String, required: true },
+  classroom_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Classroom', index: true },
   ketua: { type: mongoose.Schema.Types.ObjectId, ref: 'Member' },
   anggota: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Member' }]
 }, { timestamps: true });
@@ -121,6 +165,7 @@ const MateriSchema = new mongoose.Schema({
   deskripsi: { type: String },
   file_url: { type: String, required: true },
   kelas: { type: mongoose.Schema.Types.Mixed, required: true },
+  classroom_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Classroom' }],
   diunggah_oleh: { type: String, required: true }, // Nama pengunggah (Admin / Guru)
   tanggal_upload: { type: Date, default: Date.now },
   downloads: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }] // Untuk track siapa yang download
@@ -143,6 +188,7 @@ const SoalPGSchema = new mongoose.Schema({
   judul: { type: String, required: true },
   deskripsi: { type: String },
   kelas: { type: mongoose.Schema.Types.Mixed, required: true },
+  classroom_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Classroom' }],
   daftar_soal: [{
     id: { type: String },
     pertanyaan: { type: String, required: true },
@@ -200,10 +246,29 @@ const LogAktivitasSiswaSchema = new mongoose.Schema({
   waktu: { type: Date, default: Date.now }
 });
 
+const GradeAuditSchema = new mongoose.Schema({
+  actor_user_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  actor_role: { type: String, enum: ['admin', 'guru'], required: true },
+  tugas_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Tugas', required: true },
+  member_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Member', required: true },
+  nilai_sebelum: { type: Number, default: null },
+  nilai_sesudah: { type: Number, default: null },
+  sumber: { type: String, enum: ['server_action', 'api', 'offline_import'], required: true },
+  waktu: { type: Date, default: Date.now, index: true },
+}, { timestamps: false });
+GradeAuditSchema.index({ tugas_id: 1, member_id: 1, waktu: -1 });
+
 // Export model menggunakan pola yang aman untuk Next.js (Hot Reload)
 // Definisi model yang bersih untuk Next.js
 export const Member = models.Member || model('Member', MemberSchema);
+export const Classroom = models.Classroom || model('Classroom', ClassroomSchema);
+export const Teacher = models.Teacher || model('Teacher', TeacherSchema);
+export const TeacherClassAssignment = models.TeacherClassAssignment || model('TeacherClassAssignment', TeacherClassAssignmentSchema);
 export const User = models.User || model('User', UserSchema);
+if (!Classroom.schema.path('wali_kelas')) Classroom.schema.add({ wali_kelas: { type: String, trim: true, default: '' } });
+if (!TeacherClassAssignment.schema.path('jam_mengajar_per_minggu')) {
+  TeacherClassAssignment.schema.add({ jam_mengajar_per_minggu: { type: Number, min: 0, default: 0 } });
+}
 export const ExpoPushToken = models.ExpoPushToken || model('ExpoPushToken', ExpoPushTokenSchema);
 export const Tugas = models.Tugas || model('Tugas', TugasSchema);
 export const Nilai = models.Nilai || model('Nilai', NilaiSchema);
@@ -218,6 +283,7 @@ export const PengerjaanKuis = models.PengerjaanKuis || model('PengerjaanKuis', P
 export const LogKuis = models.LogKuis || model('LogKuis', logKuisSchema);
 export const MateriComment = models.MateriComment || model('MateriComment', MateriCommentSchema);
 export const LogAktivitasSiswa = models.LogAktivitasSiswa || model('LogAktivitasSiswa', LogAktivitasSiswaSchema);
+export const GradeAudit = models.GradeAudit || model('GradeAudit', GradeAuditSchema);
 
 // Schema untuk System Settings (Global Configs)
 const SystemSettingSchema = new mongoose.Schema({
@@ -227,6 +293,8 @@ const SystemSettingSchema = new mongoose.Schema({
 });
 
 export const SystemSetting = models.SystemSetting || model('SystemSetting', SystemSettingSchema);
+
+export { DapodikRecord, DapodikSyncLog } from './dapodik';
 
 // Schema untuk API Key (REST API Client Identification & Security)
 const ApiKeySchema = new mongoose.Schema({

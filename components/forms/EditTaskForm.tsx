@@ -11,7 +11,7 @@ interface Props {
   classOptions: string[]; // List semua kelas yang tersedia
 }
 
-export default function EditTaskForm({ initialData, classOptions }: Props) {
+export default function EditTaskForm({ initialData, classOptions, redirectTo = '/admin/tugas' }: Props & { redirectTo?: string }) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -82,7 +82,7 @@ export default function EditTaskForm({ initialData, classOptions }: Props) {
         timer: 1500,
         showConfirmButton: false
       });
-      router.push('/admin/tugas');
+      router.push(redirectTo);
       router.refresh();
     } else {
       setError(res.message);
@@ -105,6 +105,17 @@ export default function EditTaskForm({ initialData, classOptions }: Props) {
           defaultValue={initialData.judul} // Pakai defaultValue
           required 
           className="w-full px-4 py-2 border border-border-custom bg-surface text-foreground rounded-lg focus:ring-2 focus:ring-primary-500 outline-none"
+        />
+      </div>
+
+      <div>
+        <label className="mb-1 block text-sm font-bold text-foreground">Mata Pelajaran</label>
+        <input
+          name="mata_pelajaran"
+          type="text"
+          defaultValue={initialData.mata_pelajaran || ''}
+          placeholder="Kosongkan untuk tugas umum"
+          className="w-full rounded-lg border border-border-custom bg-surface px-4 py-2 text-foreground outline-none placeholder:text-foreground/30 focus:ring-2 focus:ring-primary-500"
         />
       </div>
 

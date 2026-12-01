@@ -11,7 +11,7 @@ export const PATCH = createApiHandler(
     const body = await req.json().catch(() => ({}));
 
     await connectDB();
-    const keyDoc = await ApiKey.findById(id);
+    const keyDoc = await ApiKey.findOne({ _id: id, tenant_id: ctx.tenantId });
     if (!keyDoc) {
       return apiError('API Key tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -47,7 +47,7 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const deleted = await ApiKey.findByIdAndDelete(id);
+    const deleted = await ApiKey.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!deleted) {
       return apiError('API Key tidak ditemukan', 'NOT_FOUND', 404);
     }

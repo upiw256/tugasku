@@ -1,4 +1,5 @@
 import { auth } from '@/lib/auth';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import { Member, Nilai, PengerjaanKuis } from '@/models';
 import { redirect } from 'next/navigation';
@@ -6,6 +7,7 @@ import Link from 'next/link';
 import StaggerList from '@/components/ui/StaggerList';
 import AnimatedNumber from '@/components/ui/AnimatedNumber';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function LeaderboardPage({ 
   searchParams 
@@ -16,17 +18,18 @@ export default async function LeaderboardPage({
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
   const params = await searchParams;
   const viewType = params.type || 'global'; // 'global' or 'kelas'
   const selectedKelas = params.kelas || '';
 
   // 1. Ambil List Kelas untuk Filter
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
 
   // 2. Query Agregasi Leaderboard (Lebih efisien & aman dari stack overflow)
   const leaderboardData = await Member.aggregate([
     // A. Filter Kelas (Jika mode Kelas)
-    ...(viewType === 'kelas' && selectedKelas ? [{ $match: { kelas: selectedKelas } }] : []),
+    { $match: { tenant_id: new mongoose.Types.ObjectId(tenant.tenantId!), ...(viewType === 'kelas' && selectedKelas ? { kelas: selectedKelas } : {}) } },
     
     // B. Join ke koleksi Nilai (Tugas)
     {
@@ -34,6 +37,7 @@ export default async function LeaderboardPage({
         from: "nilais",
         localField: "_id",
         foreignField: "member_id",
+        pipeline: [{ $match: { tenant_id: new mongoose.Types.ObjectId(tenant.tenantId!) } }],
         as: "tugas_data"
       }
     },
@@ -44,6 +48,7 @@ export default async function LeaderboardPage({
         from: "pengerjaankuis",
         localField: "_id",
         foreignField: "member_id",
+        pipeline: [{ $match: { tenant_id: new mongoose.Types.ObjectId(tenant.tenantId!) } }],
         as: "kuis_data"
       }
     },

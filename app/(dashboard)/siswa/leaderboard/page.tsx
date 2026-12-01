@@ -3,6 +3,8 @@ import { connectDB } from '@/lib/db';
 import { Member, Nilai, PengerjaanKuis, User } from '@/models';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { Types } from 'mongoose';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function SiswaLeaderboardPage({ 
   searchParams 
@@ -13,17 +15,19 @@ export default async function SiswaLeaderboardPage({
   if (!session) redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
   const params = await searchParams;
   const viewType = params.type || 'kelas'; // Default siswa liat kelas dulu
   
   // Ambil data diri siswa dari akun (berdasarkan email session)
-  const userAccount = await User.findOne({ user: session.user.email });
-  const currentUser = userAccount ? await Member.findById(userAccount.member_id).lean() : null;
+  const userAccount = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
+  const currentUser = userAccount?.member_id ? await Member.findOne({ _id: userAccount.member_id, tenant_id: tenant.tenantId }).lean() : null;
   const userKelas = currentUser?.kelas || '';
-  const selectedKelas = params.kelas || userKelas;
+  const isStudent = tenant.role === 'siswa';
+  const selectedKelas = isStudent ? userKelas : (params.kelas || userKelas);
 
   // 1. Filter (Hanya untuk filter query match)
-  const filter = viewType === 'kelas' ? { kelas: selectedKelas } : {};
+  const filter = viewType === 'kelas' ? { tenant_id: new Types.ObjectId(tenant.tenantId), kelas: selectedKelas } : { tenant_id: new Types.ObjectId(tenant.tenantId) };
 
   // 2. Agregasi Efisien
   const studentStats = await Member.aggregate([
@@ -33,6 +37,7 @@ export default async function SiswaLeaderboardPage({
         from: "nilais",
         localField: "_id",
         foreignField: "member_id",
+        pipeline: [{ $match: { tenant_id: new Types.ObjectId(tenant.tenantId) } }],
         as: "tugas_data"
       }
     },
@@ -41,6 +46,7 @@ export default async function SiswaLeaderboardPage({
         from: "pengerjaankuis",
         localField: "_id",
         foreignField: "member_id",
+        pipeline: [{ $match: { tenant_id: new Types.ObjectId(tenant.tenantId) } }],
         as: "kuis_data"
       }
     },

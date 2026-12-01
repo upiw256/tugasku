@@ -1,10 +1,11 @@
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
-import { Materi, Member, User } from '@/models';
+import { Materi, Member } from '@/models';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import DiskusiMateriAdmin from '@/components/materi/DiskusiMateriAdmin';
 import LogUnduhanMateri from '@/components/materi/LogUnduhanMateri';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function DetilMateriAdminPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -15,9 +16,11 @@ export default async function DetilMateriAdminPage(props: { params: Promise<{ id
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
   
   // Karena `downloads` di sini adalah array of userId, kita perlu lookup
-  const materi = await Materi.findById(params.id).populate('downloads', 'user member_id').lean();
+  const materi = await Materi.findOne({ _id: params.id, tenant_id: tenant.tenantId })
+    .populate({ path: 'downloads', match: { tenant_id: tenant.tenantId }, select: 'user member_id' }).lean();
   
   if (!materi) {
     return (
@@ -31,7 +34,7 @@ export default async function DetilMateriAdminPage(props: { params: Promise<{ id
   let downloadedStudents: any[] = [];
   if (materi.downloads && materi.downloads.length > 0) {
     const memberIds = materi.downloads.map((u: any) => u.member_id).filter(Boolean);
-    const members = await Member.find({ _id: { $in: memberIds } }).lean();
+    const members = await Member.find({ _id: { $in: memberIds }, tenant_id: tenant.tenantId }).lean();
     
     // Map back to our structure
     downloadedStudents = members.map((m: any) => ({

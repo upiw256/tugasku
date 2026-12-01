@@ -5,6 +5,7 @@ import { Absensi, Member } from '@/models';
 import { redirect } from 'next/navigation';
 import AdminAttendanceRow from '@/components/ui/AdminAttendanceRow'; 
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function RekapAbsensiPage({ 
   searchParams 
@@ -15,6 +16,7 @@ export default async function RekapAbsensiPage({
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
   const params = await searchParams;
 
   // 1. Setup Filter
@@ -22,7 +24,7 @@ export default async function RekapAbsensiPage({
   const selectedKelas = params.kelas || '';
 
   // 2. Ambil List Kelas untuk Dropdown
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   const sortedClasses = distinctClasses.sort();
 
   // 3. Logic Fetch Data
@@ -31,7 +33,7 @@ export default async function RekapAbsensiPage({
 
   if (selectedKelas) {
     // A. Ambil SEMUA siswa di kelas tersebut
-    students = await Member.find({ kelas: selectedKelas }).sort({ nama_lengkap: 1 }).lean();
+    students = await Member.find({ kelas: selectedKelas, tenant_id: tenant.tenantId }).sort({ nama_lengkap: 1 }).lean();
 
     // B. Ambil Absensi pada tanggal tersebut
     const startDate = new Date(dateStr);
@@ -39,6 +41,8 @@ export default async function RekapAbsensiPage({
     endDate.setDate(endDate.getDate() + 1); // +1 Hari untuk range query
 
     const logs = await Absensi.find({
+      tenant_id: tenant.tenantId,
+      member_id: { $in: students.map((s: any) => s._id) },
       waktu: { $gte: startDate, $lt: endDate },
     }).lean();
 

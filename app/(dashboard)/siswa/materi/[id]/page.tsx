@@ -1,9 +1,10 @@
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
-import { Materi, Member, User } from '@/models';
+import { Materi, Member } from '@/models';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import DiskusiMateriSiswa from '@/components/materi/DiskusiMateriSiswa';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function DetilMateriSiswa(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -14,24 +15,28 @@ export default async function DetilMateriSiswa(props: { params: Promise<{ id: st
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
   
-  const user = await User.findOne({ user: session.user.email });
-  if (!user || !user.member_id) {
+  if (!tenant.memberId) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan. Hubungi Admin.</div>;
   }
   
-  const student = await Member.findById(user.member_id).lean();
+  const student = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId }).lean();
   if (!student) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan.</div>;
   }
 
-  const materi = await Materi.findById(params.id).lean();
+  const materi = await Materi.findOne({ _id: params.id, tenant_id: tenant.tenantId }).lean();
   if (!materi) {
     return (
       <div className="p-10 text-center">
         Materi tidak ditemukan. <Link href="/siswa/materi" className="text-primary-500 hover:underline">Kembali</Link>
       </div>
     );
+  }
+  const materiClasses = Array.isArray(materi.kelas) ? materi.kelas : [materi.kelas];
+  if (!materiClasses.includes(student.kelas)) {
+    return <div className="p-10 text-center">Materi tidak tersedia untuk kelas Anda.</div>;
   }
 
   return (

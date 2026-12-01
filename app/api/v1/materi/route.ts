@@ -3,7 +3,7 @@ import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiPaginated, apiSuccess } from '@/lib/api/response';
 import { CreateMateriSchema } from '@/lib/api/validation';
 import { connectDB } from '@/lib/db';
-import { Materi } from '@/models';
+import { Materi, Member } from '@/models';
 import { pusherServer } from '@/lib/pusher';
 import { sendNewItemPush } from '@/lib/push-notifications';
 
@@ -18,9 +18,16 @@ export const GET = createApiHandler(
     const kelasParam = searchParams.get('kelas');
     const search = searchParams.get('search');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
-    const targetKelas = ctx.user?.role === 'siswa' ? ctx.user.kelas : kelasParam;
+    let targetKelas = kelasParam;
+    if (ctx.user?.role === 'siswa') {
+      const member = ctx.user.member_id
+        ? await Member.findOne({ _id: ctx.user.member_id, tenant_id: ctx.tenantId }).select('kelas').lean()
+        : null;
+      if (!member) return apiPaginated([], page, limit, 0, 'Profil siswa tidak terhubung');
+      targetKelas = member.kelas;
+    }
     if (targetKelas && targetKelas !== '-') {
       query.$or = [
         { kelas: targetKelas },
@@ -89,6 +96,7 @@ export const POST = createApiHandler(
       diunggah_oleh: ctx.user?.email || 'admin@sekolah.com',
       tanggal_upload: new Date(),
       downloads: [],
+      tenant_id: ctx.tenantId,
     });
 
     await sendNewItemPush({
@@ -96,6 +104,7 @@ export const POST = createApiHandler(
       type: 'materi',
       title: newMateri.judul,
       classes: listKelas,
+      tenantId: ctx.tenantId || undefined,
     });
 
     try {

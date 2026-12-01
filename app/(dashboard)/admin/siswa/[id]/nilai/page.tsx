@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { submitGradeAction } from '@/actions/grade-actions';
 import GradeHistoryRow from '@/components/ui/GradeHistoryRow'; // Import Komponen Baru
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function InputNilaiPage({ 
   params,
@@ -18,15 +19,16 @@ export default async function InputNilaiPage({
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
   const { id } = await params; 
 
   // 1. Ambil Data Siswa
-  const studentRaw = await Member.findById(id).lean();
+  const studentRaw = await Member.findOne({ _id: id, tenant_id: tenant.tenantId }).lean();
   if (!studentRaw) return <div>Siswa tidak ditemukan</div>;
   const student = JSON.parse(JSON.stringify(studentRaw));
 
   // 2. Ambil Nilai yang SUDAH ada (untuk Riwayat & Validasi)
-  const gradesRaw = await Nilai.find({ member_id: id })
+  const gradesRaw = await Nilai.find({ member_id: id, tenant_id: tenant.tenantId })
     .populate('tugas_id', 'judul deskripsi')
     .sort({ tanggal_dinilai: -1 })
     .lean();
@@ -41,6 +43,7 @@ export default async function InputNilaiPage({
   //    - Filter A: Hanya tugas sesuai kelas siswa (Logic OR: string persis atau ada di array)
   //    - Filter B: Exclude tugas yang ID-nya sudah ada di gradedTaskIds
   const tasksRaw = await Tugas.find({
+    tenant_id: tenant.tenantId,
     $and: [
       {
         $or: [

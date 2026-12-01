@@ -12,7 +12,8 @@ export const GET = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const info = await Pengumuman.findById(id).lean();
+    if (!ctx.tenantId) return apiError('Tenant API key belum ditetapkan', 'FORBIDDEN', 403);
+    const info = await Pengumuman.findOne({ _id: id, tenant_id: ctx.tenantId }).lean();
     if (!info) {
       return apiError('Pengumuman tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -41,14 +42,14 @@ export const PUT = createApiHandler(
 
     await connectDB();
 
-    const updated = await Pengumuman.findByIdAndUpdate(id, { $set: data }, { new: true }).lean();
+    const updated = await Pengumuman.findOneAndUpdate({ _id: id, tenant_id: ctx.tenantId }, { $set: data }, { new: true }).lean();
     if (!updated) {
       return apiError('Pengumuman tidak ditemukan', 'NOT_FOUND', 404);
     }
 
     // Trigger Pusher event update-info
     try {
-      await pusherServer.trigger('sekolah-channel', 'update-info', {
+      await pusherServer.trigger(`private-sekolah-${ctx.tenantId}`, 'update-info', {
         _id: (updated as any)._id.toString(),
         id: (updated as any)._id.toString(),
         judul: (updated as any).judul,
@@ -82,14 +83,14 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const deleted = await Pengumuman.findByIdAndDelete(id);
+    const deleted = await Pengumuman.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!deleted) {
       return apiError('Pengumuman tidak ditemukan', 'NOT_FOUND', 404);
     }
 
     // Trigger Pusher event hapus-info
     try {
-      await pusherServer.trigger('sekolah-channel', 'hapus-info', { id });
+      await pusherServer.trigger(`private-sekolah-${ctx.tenantId}`, 'hapus-info', { id });
     } catch (pusherErr) {
       console.warn('[Pusher Warning] Gagal trigger hapus-info:', pusherErr);
     }

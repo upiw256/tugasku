@@ -9,14 +9,15 @@ import md5 from 'md5';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
 
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx) => {
     const body = await req.json();
     const parsed = LoginSchema.parse(body);
     const { username, password } = parsed;
 
     await connectDB();
 
-    const foundUser = await User.findOne({ user: username.trim() }).populate('member_id');
+    const foundUser = await User.findOne({ user: username.trim() })
+      .populate('member_id');
 
     if (!foundUser) {
       return apiError(
@@ -26,6 +27,10 @@ export const POST = createApiHandler(
       );
     }
 
+    if (!['admin', 'guru', 'siswa'].includes(foundUser.role)) {
+      return apiError('Role akun tidak valid', 'INVALID_ROLE', 403);
+    }
+
     const inputHash = md5(password);
     if (foundUser.password !== inputHash) {
       return apiError(
@@ -33,6 +38,10 @@ export const POST = createApiHandler(
         'INVALID_CREDENTIALS',
         401
       );
+    }
+
+    if (foundUser.role === 'siswa' && (!foundUser.member_id || typeof foundUser.member_id !== 'object')) {
+      return apiError('Profil siswa tidak ditemukan', 'MEMBER_NOT_FOUND', 403);
     }
 
     // Determine display name and member info

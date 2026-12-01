@@ -16,11 +16,16 @@ export const POST = createApiHandler(
     }
 
     await connectDB();
+    const existing = await ExpoPushToken.findOne({ token }).select('tenant_id').lean();
+    if (existing && existing.tenant_id?.toString() !== ctx.tenantId) {
+      return apiError('Token perangkat sudah terdaftar pada tenant lain', 'TENANT_MISMATCH', 409);
+    }
     await ExpoPushToken.updateOne(
-      { token },
+      { token, tenant_id: ctx.tenantId },
       {
         $set: {
           token,
+          tenant_id: ctx.tenantId,
           user_id: ctx.user!.sub,
           platform,
           is_active: true,
@@ -44,7 +49,7 @@ export const DELETE = createApiHandler(
     }
 
     await connectDB();
-    await ExpoPushToken.deleteOne({ token, user_id: ctx.user!.sub });
+    await ExpoPushToken.deleteOne({ token, user_id: ctx.user!.sub, tenant_id: ctx.tenantId });
     return apiSuccess({ removed: true }, 'Perangkat dihapus dari notifikasi');
   },
   { requireApiKey: true, authRequired: true, roles: ['admin', 'siswa'], rateLimit: 30 }

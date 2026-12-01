@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import { SoalPG, PengerjaanKuis } from '@/models';
 import { auth } from '@/lib/auth';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function PUT(
@@ -17,9 +18,10 @@ export async function PUT(
 
     const { id } = await params;
     await connectDB();
+    const tenant = await requireTenantContext();
 
     // Syarat: Jangan ada yang jawab
-    const sudahAdaJawaban = await PengerjaanKuis.exists({ kuis_id: id });
+    const sudahAdaJawaban = await PengerjaanKuis.exists({ kuis_id: id, tenant_id: tenant.tenantId });
     if (sudahAdaJawaban) {
       return NextResponse.json({ 
         error: 'Kuis tidak dapat diedit karena sudah ada siswa yang mengerjakan.' 
@@ -29,14 +31,15 @@ export async function PUT(
     const body = await req.json();
     const { judul, deskripsi, kelas, daftar_soal, waktu_mulai, waktu_selesai, durasi } = body;
 
-    const updatedKuis = await SoalPG.findByIdAndUpdate(id, {
+    const updatedKuis = await SoalPG.findOneAndUpdate({ _id: id, tenant_id: tenant.tenantId }, {
       judul,
       deskripsi,
       kelas,
       daftar_soal,
       waktu_mulai: new Date(waktu_mulai),
       waktu_selesai: new Date(waktu_selesai),
-      durasi: durasi || 60
+      durasi: durasi || 60,
+      tenant_id: tenant.tenantId,
     }, { new: true });
 
     if (!updatedKuis) {
@@ -46,6 +49,7 @@ export async function PUT(
     const { LogKuis } = await import('@/models');
     await LogKuis.create({
       admin_email: session.user.email ?? '',
+      tenant_id: tenant.tenantId,
       kuis_judul: judul,
       aksi: 'UPDATE',
       keterangan: 'Data kuis atau daftar soal diperbarui'
@@ -74,17 +78,18 @@ export async function DELETE(
     const force = searchParams.get('force') === 'true';
 
     await connectDB();
+    const tenant = await requireTenantContext();
 
-    const kuis = await SoalPG.findById(id).lean();
+    const kuis = await SoalPG.findOne({ _id: id, tenant_id: tenant.tenantId }).lean();
     if (!kuis) {
       return NextResponse.json({ error: 'Kuis tidak ditemukan' }, { status: 404 });
     }
 
     if (force) {
       // Hapus semua data pengerjaan terkait kuis ini
-      await PengerjaanKuis.deleteMany({ kuis_id: id });
+      await PengerjaanKuis.deleteMany({ kuis_id: id, tenant_id: tenant.tenantId });
     } else {
-      const sudahAdaJawaban = await PengerjaanKuis.exists({ kuis_id: id });
+      const sudahAdaJawaban = await PengerjaanKuis.exists({ kuis_id: id, tenant_id: tenant.tenantId });
       if (sudahAdaJawaban) {
         return NextResponse.json({ 
           error: 'Kuis tidak dapat dihapus karena sudah ada data pengerjaan.' 
@@ -92,11 +97,12 @@ export async function DELETE(
       }
     }
 
-    await SoalPG.findByIdAndDelete(id);
+    await SoalPG.findOneAndDelete({ _id: id, tenant_id: tenant.tenantId });
 
     const { LogKuis } = await import('@/models');
     await LogKuis.create({
       admin_email: session.user.email ?? '',
+      tenant_id: tenant.tenantId,
       kuis_judul: (kuis as any).judul,
       aksi: 'DELETE',
       keterangan: force ? 'Kuis dihapus paksa beserta seluruh nilai siswa' : 'Kuis dihapus normal'

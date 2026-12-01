@@ -16,12 +16,12 @@ export const GET = createApiHandler(
       return apiError('Anda hanya dapat melihat data profil Anda sendiri', 'FORBIDDEN', 403);
     }
 
-    const member = await Member.findById(id).lean();
+    const member = await Member.findOne({ _id: id, tenant_id: ctx.tenantId }).lean();
     if (!member) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
 
-    const userAccount = await User.findOne({ member_id: id }).select('user role').lean();
+    const userAccount = await User.findOne({ member_id: id, tenant_id: ctx.tenantId }).select('user role').lean();
 
     return apiSuccess({
       id: (member as any)._id.toString(),
@@ -64,7 +64,7 @@ export const PUT = createApiHandler(
       delete data.poin_keaktifan;
     }
 
-    const updated = await Member.findByIdAndUpdate(id, { $set: data }, { new: true }).lean();
+    const updated = await Member.findOneAndUpdate({ _id: id, tenant_id: ctx.tenantId }, { $set: data }, { new: true }).lean();
     if (!updated) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -90,14 +90,14 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const member = await Member.findByIdAndDelete(id);
+    const member = await Member.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!member) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
 
     // Clean up corresponding user and nilai
-    await User.findOneAndDelete({ member_id: id });
-    await Nilai.deleteMany({ member_id: id });
+    await User.findOneAndDelete({ member_id: id, tenant_id: ctx.tenantId });
+    await Nilai.deleteMany({ member_id: id, tenant_id: ctx.tenantId });
 
     return apiSuccess({ id }, 'Data siswa berhasil dihapus');
   },

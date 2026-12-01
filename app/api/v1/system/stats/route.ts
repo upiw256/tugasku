@@ -6,7 +6,7 @@ import { Member, Tugas, Nilai, Pengumuman, Materi, SoalPG, Absensi } from '@/mod
 
 // GET /api/v1/system/stats (Admin only)
 export const GET = createApiHandler(
-  async (_req: NextRequest) => {
+  async (_req: NextRequest, ctx) => {
     await connectDB();
 
     const today = new Date();
@@ -21,13 +21,13 @@ export const GET = createApiHandler(
       totalKuis,
       totalAbsenHariIni,
     ] = await Promise.all([
-      Member.countDocuments(),
-      Tugas.countDocuments(),
-      Nilai.countDocuments(),
-      Pengumuman.countDocuments(),
-      Materi.countDocuments(),
-      SoalPG.countDocuments(),
-      Absensi.countDocuments({ tanggal: today }),
+      Member.countDocuments({ tenant_id: ctx.tenantId }),
+      Tugas.countDocuments({ tenant_id: ctx.tenantId }),
+      Nilai.countDocuments({ tenant_id: ctx.tenantId }),
+      Pengumuman.countDocuments({ tenant_id: ctx.tenantId }),
+      Materi.countDocuments({ tenant_id: ctx.tenantId }),
+      SoalPG.countDocuments({ tenant_id: ctx.tenantId }),
+      Absensi.countDocuments({ tenant_id: ctx.tenantId, tanggal: today }),
     ]);
 
     return apiSuccess({

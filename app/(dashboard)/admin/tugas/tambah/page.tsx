@@ -4,16 +4,18 @@ import { Member } from '@/models';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import CreateTaskForm from '@/components/ui/CreateTaskForm'; // Import form yang baru kita buat
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function TambahTugasPage() {
   const session = await auth();
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil semua kelas yang ada di database Siswa (Member)
   // .distinct('kelas') akan mengambil nama kelas yang unik saja (tidak duplikat)
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
 
   // 2. Urutkan kelas agar rapi (Opsional)
   const sortedClasses = distinctClasses.sort();

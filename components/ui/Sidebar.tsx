@@ -1,7 +1,7 @@
 'use client'
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { JSX, useState } from "react";
 import { clearAppCache } from "@/actions/cache-actions"
@@ -15,8 +15,9 @@ type MenuItem = {
   icon: JSX.Element;
 };
 
-export default function Sidebar({ user }: { user: any }) {
+export default function Sidebar({ user }: { user: { name?: string; role: string; isKetua?: boolean } }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isOpen, setIsOpen] = useState(false); // Untuk mobile toggle
   const [isCollapsed, setIsCollapsed] = useState(false); // State baru untuk desktop collapse
@@ -34,6 +35,12 @@ export default function Sidebar({ user }: { user: any }) {
       label: 'Data Siswa',
       href: '/admin/siswa',
       icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>)
+    },
+    {
+      role: 'admin',
+      label: 'Akun Guru & Kelas Ajar',
+      href: '/admin/guru',
+      icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2m16 0v-2a4 4 0 00-3-3.87M12 7a4 4 0 11-8 0 4 4 0 018 0zm8 4a4 4 0 10-3-6.87"></path></svg>)
     },
     {
       role: 'admin',
@@ -94,6 +101,36 @@ export default function Sidebar({ user }: { user: any }) {
       label: 'REST API Keys',
       href: '/admin/api-keys',
       icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>)
+    },
+    {
+      role: 'admin',
+      label: 'Sinkronisasi Dapodik',
+      href: '/admin/sinkronisasi',
+      icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 7h11m0 0-3-3m3 3-3 3M20 17H9m0 0 3 3m-3-3 3-3"></path></svg>)
+    },
+    {
+      role: 'guru',
+      label: 'Dashboard',
+      href: '/guru',
+      icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2-2v-2z"></path></svg>),
+    },
+    {
+      role: 'guru',
+      label: 'Siswa yang Diajar',
+      href: '/guru?view=siswa',
+      icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a4 4 0 00-5-3.87M9 20H2v-2a4 4 0 017.75-1.3M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a3 3 0 10-2-5.2M3 10a3 3 0 112-5.2"></path></svg>),
+    },
+    {
+      role: 'guru',
+      label: 'Data kelompok',
+      href: '/guru?view=kelompok',
+      icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>),
+    },
+    {
+      role: 'guru',
+      label: 'Kelola Tugas',
+      href: '/guru?view=tugas',
+      icon: (<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>),
     },
     {
       role: 'siswa',
@@ -169,11 +206,11 @@ export default function Sidebar({ user }: { user: any }) {
   };
   // Filter menu berdasarkan role user (termasuk role khusus siswa_ketua)
   const filteredMenus = allMenus.filter(m => {
-    if (m.role === user.role) return true;
+    if (m.role === user.role || (m.href === '/settings' && user.role === 'guru')) return true;
     // Tampilkan menu siswa_ketua hanya jika siswa DAN isKetua
     if (m.role === 'siswa_ketua' && user.role === 'siswa' && user.isKetua) return true;
     return false;
-  });
+  }).filter((menu, index, menus) => menus.findIndex((candidate) => candidate.href === menu.href && candidate.label === menu.label) === index);
 
   // --- PENGELOMPOKAN MENU (Agar mirip desain referensi) ---
   // Kita pisahkan menu "Pengaturan" ke grup "Tools", sisanya "General"
@@ -206,7 +243,12 @@ export default function Sidebar({ user }: { user: any }) {
 
   // Fungsi helper untuk merender item menu agar tidak duplikasi kode
   const renderMenuItem = (menu: MenuItem) => {
-    const isActive = pathname === menu.href || pathname.startsWith(`${menu.href}/`);
+    const menuView = new URLSearchParams(menu.href.split('?')[1] || '').get('view');
+    const isActive = menuView
+      ? pathname === '/guru' && searchParams.get('view') === menuView
+      : menu.href === '/guru'
+        ? pathname === '/guru' && !searchParams.has('view')
+        : pathname === menu.href || pathname.startsWith(`${menu.href}/`);
     return (
       <Link
         key={menu.href}
@@ -260,7 +302,7 @@ export default function Sidebar({ user }: { user: any }) {
         bg-slate-900 border-r border-slate-800
         transform transition-all duration-300 ease-in-out
         ${isOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0
-        flex flex-col h-screen shadow-xl
+        flex flex-col h-screen md:h-dvh min-h-0 shadow-xl
         ${isCollapsed ? 'w-20' : 'w-72'}
       `}>
         
@@ -305,7 +347,7 @@ export default function Sidebar({ user }: { user: any }) {
         </div>
 
         {/* 3. NAVIGATION LINKS (Scrollable) */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-4 px-3 space-y-6 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
+        <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-4 px-3 space-y-6 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent">
           {menuGroups.map((group, index) => (
             group.items.length > 0 && (
                 <div key={index}>

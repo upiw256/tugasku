@@ -2,11 +2,12 @@
 
 import { auth } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
-import { Absensi, Member, Nilai, Tugas, User, SystemSetting } from '@/models';
+import { Absensi, DapodikSyncLog, GradeAudit, Member, Nilai, Tugas, User, SystemSetting } from '@/models';
 import { revalidatePath } from 'next/cache';
 import { decryptData } from '@/lib/crypto';
 import crypto from 'crypto';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 // --- HELPER: Membuat Hash dari Object Data ---
@@ -34,18 +35,20 @@ export async function resetDatabaseAction() {
       }
   
       await connectDB();
-  
-      // Hapus Data Transaksional & Master (Kecuali User Admin)
-      await Absensi.deleteMany({});
-      await Nilai.deleteMany({});
-      await Tugas.deleteMany({});
-      await Member.deleteMany({}); // Data detail siswa
-      
-      // Hapus User Siswa (Role bukan admin)
-      await User.deleteMany({ role: { $ne: 'admin' } });
-  
-      revalidatePath('/');
-      return { success: true, message: 'Database berhasil di-reset bersih!' };
+      const tenant = await requireTenantContext();
+
+      const adminCount = await User.countDocuments({ role: 'admin', tenant_id: tenant.tenantId });
+      if (adminCount === 0) {
+        return { success: false, message: 'Reset dibatalkan karena akun admin tidak ditemukan.' };
+      }
+
+      // Reset hanya data tenant aktif. Koleksi tanpa tenant_id dipertahankan.
+      const tenantCollections = [Absensi, DapodikSyncLog, GradeAudit, Nilai, Tugas, Member];
+      await Promise.all(tenantCollections.map((model) => model.deleteMany({ tenant_id: tenant.tenantId })));
+      await User.deleteMany({ role: { $ne: 'admin' }, tenant_id: tenant.tenantId });
+
+      revalidatePath('/', 'layout');
+      return { success: true, message: 'Semua data berhasil dihapus. Akun admin tetap dipertahankan.' };
   
     } catch (error) {
     await logAktivitasSiswa({ aksi: `System Error (${'D:/Js/tugasku/actions/system-actions.ts'}): ${(error as any)?.message || String(error)}`, tipe: 'error' }).catch(() => {});
@@ -85,28 +88,41 @@ export async function restoreDatabaseAction(formData: FormData) {
     }
 
     await connectDB();
+    const tenant = await requireTenantContext();
+    if (backupData.tenant_id && backupData.tenant_id !== tenant.tenantId) {
+      return { success: false, message: 'Backup berasal dari tenant yang berbeda.' };
+    }
 
-    const currentMembers = await Member.find({}).lean();
-    const currentTugas = await Tugas.find({}).lean();
-    const currentNilai = await Nilai.find({}).lean();
-    const currentAbsensi = await Absensi.find({}).lean();
-    const currentSiswaUsers = await User.find({ role: { $ne: 'admin' } }).lean();
+    const scopeBackupRows = (rows: any[]) => rows.map((row) => ({ ...row, tenant_id: tenant.tenantId }));
+    const backupMembers = scopeBackupRows(backupData.members || []);
+    const backupTasks = scopeBackupRows(backupData.tugas || []);
+    const backupGrades = scopeBackupRows(backupData.nilai || []);
+    const backupGradeAudit = scopeBackupRows(backupData.grade_audit || []);
+    const backupAttendance = scopeBackupRows(backupData.absensi || []);
+    const backupSiswaUsers = (backupData.users || []).filter((u: any) => u.role !== 'admin').map((row: any) => ({ ...row, tenant_id: tenant.tenantId }));
 
-    const backupSiswaUsers = backupData.users.filter((u: any) => u.role !== 'admin');
+    const currentMembers = await Member.find({ tenant_id: tenant.tenantId }).lean();
+    const currentTugas = await Tugas.find({ tenant_id: tenant.tenantId }).lean();
+    const currentNilai = await Nilai.find({ tenant_id: tenant.tenantId }).lean();
+    const currentGradeAudit = await GradeAudit.find({ tenant_id: tenant.tenantId }).lean();
+    const currentAbsensi = await Absensi.find({ tenant_id: tenant.tenantId }).lean();
+    const currentSiswaUsers = await User.find({ role: { $ne: 'admin' }, tenant_id: tenant.tenantId }).lean();
 
     const currentHash = createDataHash({
         m: currentMembers,
         t: currentTugas,
         n: currentNilai,
+        ga: currentGradeAudit,
         a: currentAbsensi,
         u: currentSiswaUsers
     });
 
     const backupHash = createDataHash({
-        m: backupData.members,
-        t: backupData.tugas,
-        n: backupData.nilai,
-        a: backupData.absensi,
+        m: backupMembers,
+        t: backupTasks,
+        n: backupGrades,
+        ga: backupGradeAudit,
+        a: backupAttendance,
         u: backupSiswaUsers
     });
 
@@ -117,16 +133,18 @@ export async function restoreDatabaseAction(formData: FormData) {
         };
     }
 
-    await Absensi.deleteMany({});
-    await Nilai.deleteMany({});
-    await Tugas.deleteMany({});
-    await Member.deleteMany({});
-    await User.deleteMany({ role: { $ne: 'admin' } });
+    await Absensi.deleteMany({ tenant_id: tenant.tenantId });
+    await Nilai.deleteMany({ tenant_id: tenant.tenantId });
+    await GradeAudit.deleteMany({ tenant_id: tenant.tenantId });
+    await Tugas.deleteMany({ tenant_id: tenant.tenantId });
+    await Member.deleteMany({ tenant_id: tenant.tenantId });
+    await User.deleteMany({ role: { $ne: 'admin' }, tenant_id: tenant.tenantId });
 
-    if (backupData.members.length) await Member.insertMany(backupData.members);
-    if (backupData.tugas.length) await Tugas.insertMany(backupData.tugas);
-    if (backupData.nilai.length) await Nilai.insertMany(backupData.nilai);
-    if (backupData.absensi.length) await Absensi.insertMany(backupData.absensi);
+    if (backupMembers.length) await Member.insertMany(backupMembers);
+    if (backupTasks.length) await Tugas.insertMany(backupTasks);
+    if (backupGrades.length) await Nilai.insertMany(backupGrades);
+    if (backupGradeAudit.length) await GradeAudit.insertMany(backupGradeAudit);
+    if (backupAttendance.length) await Absensi.insertMany(backupAttendance);
     if (backupSiswaUsers.length) await User.insertMany(backupSiswaUsers);
 
     revalidatePath('/');

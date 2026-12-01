@@ -1,20 +1,30 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { SoalPG } from '@/models';
+import { Member, SoalPG } from '@/models';
 import { auth } from '@/lib/auth';
 import { pusherServer } from '@/lib/pusher';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function GET(req: Request) {
   try {
+    const session = await auth();
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     await connectDB();
+    const tenant = await requireTenantContext();
     const { searchParams } = new URL(req.url);
     const kelas = searchParams.get('kelas');
-    
-    let query = {};
+    if (tenant.role === 'siswa') {
+      if (!tenant.memberId) return NextResponse.json({ error: 'Profil siswa tidak terhubung' }, { status: 403 });
+      const member = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId }).select('kelas').lean();
+      if (!member) return NextResponse.json({ error: 'Data siswa tidak ditemukan' }, { status: 404 });
+      const kuis = await SoalPG.find({ tenant_id: tenant.tenantId, kelas: member.kelas }).sort({ tanggal_dibuat: -1 });
+      return NextResponse.json(kuis);
+    }
+    const query: Record<string, unknown> = { tenant_id: tenant.tenantId };
     if (kelas) {
-      query = { kelas: kelas };
+      query.kelas = kelas;
     }
     
     const kuis = await SoalPG.find(query).sort({ tanggal_dibuat: -1 });
@@ -34,6 +44,7 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
+    const tenant = await requireTenantContext();
     const body = await req.json();
     const { judul, deskripsi, kelas, daftar_soal, waktu_mulai, waktu_selesai, durasi } = body;
 
@@ -50,12 +61,14 @@ export async function POST(req: Request) {
       waktu_selesai: new Date(waktu_selesai),
       durasi: durasi || 60,
       dibuat_oleh: session.user.email ?? '',
+      tenant_id: tenant.tenantId,
       tanggal_dibuat: new Date()
     });
 
     const { LogKuis } = await import('@/models');
     await LogKuis.create({
       admin_email: session.user.email ?? '',
+      tenant_id: tenant.tenantId,
       kuis_judul: judul,
       aksi: 'CREATE',
       keterangan: `Kuis baru dibuat untuk kelas: ${Array.isArray(kelas) ? kelas.join(', ') : kelas}`

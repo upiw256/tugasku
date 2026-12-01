@@ -3,7 +3,7 @@ import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiPaginated, apiSuccess } from '@/lib/api/response';
 import { CreateKuisSchema } from '@/lib/api/validation';
 import { connectDB } from '@/lib/db';
-import { SoalPG } from '@/models';
+import { Member, SoalPG } from '@/models';
 
 // GET /api/v1/kuis
 export const GET = createApiHandler(
@@ -16,9 +16,16 @@ export const GET = createApiHandler(
     const kelasParam = searchParams.get('kelas');
     const search = searchParams.get('search');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
-    const targetKelas = ctx.user?.role === 'siswa' ? ctx.user.kelas : kelasParam;
+    let targetKelas = kelasParam;
+    if (ctx.user?.role === 'siswa') {
+      const member = ctx.user.member_id
+        ? await Member.findOne({ _id: ctx.user.member_id, tenant_id: ctx.tenantId }).select('kelas').lean()
+        : null;
+      if (!member) return apiPaginated([], page, limit, 0, 'Profil siswa tidak terhubung');
+      targetKelas = member.kelas;
+    }
     if (targetKelas && targetKelas !== '-') {
       query.$or = [
         { kelas: targetKelas },
@@ -106,6 +113,7 @@ export const POST = createApiHandler(
       status_manual: data.status_manual || 'AUTO',
       dibuat_oleh: ctx.user?.email || 'admin@sekolah.com',
       tanggal_dibuat: new Date(),
+      tenant_id: ctx.tenantId,
     });
 
     return apiSuccess({

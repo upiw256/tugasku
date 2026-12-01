@@ -17,7 +17,7 @@ export const GET = createApiHandler(
     const memberId = searchParams.get('member_id');
     const status = searchParams.get('status');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
     // RBAC: Siswa can only see their own attendance
     if (ctx.user?.role === 'siswa') {
@@ -41,14 +41,14 @@ export const GET = createApiHandler(
 
     // Filter by class for admin
     if (kelas && ctx.user?.role === 'admin') {
-      const members = await Member.find({ kelas }).select('_id').lean();
+      const members = await Member.find({ kelas, tenant_id: ctx.tenantId }).select('_id').lean();
       const memberIds = members.map((m: any) => m._id);
       query.member_id = { $in: memberIds };
     }
 
     const total = await Absensi.countDocuments(query);
     const records = await Absensi.find(query)
-      .populate('member_id', 'nis nama_lengkap kelas')
+      .populate({ path: 'member_id', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap kelas' })
       .sort({ waktu: -1, tanggal: -1 })
       .skip((page - 1) * limit)
       .limit(limit)

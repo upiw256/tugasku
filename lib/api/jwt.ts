@@ -8,7 +8,7 @@ const JWT_AUDIENCE = 'tugasku-client';
 export interface ApiUserPayload extends JWTPayload {
   sub: string; // user MongoDB _id
   email: string;
-  role: 'admin' | 'siswa';
+  role: 'admin' | 'guru' | 'siswa';
   member_id?: string;
   nama?: string;
   kelas?: string;

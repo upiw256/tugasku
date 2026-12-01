@@ -19,7 +19,7 @@ export const POST = createApiHandler(
       return apiError('Akun Anda tidak terhubung dengan data siswa', 'FORBIDDEN', 403);
     }
 
-    const task = await Tugas.findById(data.tugas_id);
+    const task = await Tugas.findOne({ _id: data.tugas_id, tenant_id: ctx.tenantId });
     if (!task) {
       return apiError('Tugas tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -29,15 +29,17 @@ export const POST = createApiHandler(
       return apiError('Maaf, pengumpulan tugas ini sudah dikunci/ditutup', 'TASK_CLOSED', 403);
     }
 
-    const member = await Member.findById(memberId);
+    const member = await Member.findOne({ _id: memberId, tenant_id: ctx.tenantId });
     if (!member) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
+    const taskClasses = Array.isArray(task.kelas) ? task.kelas : [task.kelas];
+    if (!taskClasses.includes(member.kelas)) return apiError('Tugas tidak tersedia untuk kelas Anda', 'FORBIDDEN', 403);
 
     // Check group task logic
     let targetMemberIds = [memberId];
     if (task.tipe_tugas === 'kelompok') {
-      const group = await Kelompok.findOne({ tugas_id: task._id, anggota: memberId });
+      const group = await Kelompok.findOne({ tugas_id: task._id, tenant_id: ctx.tenantId, anggota: memberId });
       if (!group) {
         return apiError('Anda belum terdaftar dalam kelompok untuk tugas ini', 'FORBIDDEN', 403);
       }
@@ -46,16 +48,20 @@ export const POST = createApiHandler(
       }
       targetMemberIds = group.anggota;
     }
+    const validMembers = await Member.find({ _id: { $in: targetMemberIds }, tenant_id: ctx.tenantId, kelas: member.kelas }).select('_id').lean();
+    if (validMembers.length !== targetMemberIds.length) return apiError('Kelompok memiliki anggota di luar tenant atau kelas tugas', 'FORBIDDEN', 403);
+    targetMemberIds = validMembers.map((item) => item._id);
 
     // Upsert Nilai for each target member
     const updatedRecords: any[] = [];
     for (const mId of targetMemberIds) {
       const updated = await Nilai.findOneAndUpdate(
-        { member_id: mId, tugas_id: task._id },
+        { member_id: mId, tugas_id: task._id, tenant_id: ctx.tenantId },
         {
           file_url: data.file_url,
           catatan_siswa: data.catatan_siswa || '',
           tanggal_mengumpulkan: new Date(),
+          tenant_id: ctx.tenantId,
         },
         { upsert: true, new: true }
       );
@@ -63,7 +69,7 @@ export const POST = createApiHandler(
     }
 
     // Award +5 activity points to submitting member
-    await Member.findByIdAndUpdate(memberId, { $inc: { poin_keaktifan: 5 } });
+    await Member.findOneAndUpdate({ _id: memberId, tenant_id: ctx.tenantId }, { $inc: { poin_keaktifan: 5 } });
 
     await logAktivitasSiswa({
       nama_siswa: member.nama_lengkap,

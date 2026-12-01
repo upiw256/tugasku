@@ -1,21 +1,30 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { Materi } from '@/models';
+import { Member, Materi } from '@/models';
 import { auth } from '@/lib/auth';
 import { pusherServer } from '@/lib/pusher';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
 import { sendNewItemPush } from '@/lib/push-notifications';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function GET(req: Request) {
   try {
+    const session = await auth();
+    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     await connectDB();
+    const tenant = await requireTenantContext();
     const { searchParams } = new URL(req.url);
     const kelas = searchParams.get('kelas');
-    
-    let query = {};
-    if (kelas) {
-      query = { kelas: kelas };
+    const query: Record<string, unknown> = { tenant_id: tenant.tenantId };
+    if (tenant.role === 'siswa') {
+      const member = tenant.memberId
+        ? await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId }).select('kelas').lean()
+        : null;
+      if (!member) return NextResponse.json({ error: 'Profil siswa tidak terhubung' }, { status: 403 });
+      query.kelas = member.kelas;
+    } else if (kelas) {
+      query.kelas = kelas;
     }
     
     const materi = await Materi.find(query).sort({ tanggal_upload: -1 });
@@ -35,6 +44,7 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
+    const tenant = await requireTenantContext();
     const body = await req.json();
     const { judul, deskripsi, file_url, kelas } = body;
 
@@ -48,7 +58,8 @@ export async function POST(req: Request) {
       file_url,
       kelas,
       diunggah_oleh: session.user.email, // Menggunakan username/email dari session
-      tanggal_upload: new Date()
+      tanggal_upload: new Date(),
+      tenant_id: tenant.tenantId,
     });
 
     await sendNewItemPush({
@@ -56,6 +67,7 @@ export async function POST(req: Request) {
       type: 'materi',
       title: newMateri.judul,
       classes: Array.isArray(kelas) ? kelas.map(String) : [String(kelas)],
+      tenantId: tenant.tenantId || undefined,
     });
 
     // Trigger Pusher

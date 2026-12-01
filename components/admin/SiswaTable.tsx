@@ -1,11 +1,14 @@
 'use client'
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import GivePointButton from '@/components/admin/GivePointButton';
 import DeleteStudentButton from '@/components/ui/DeleteStudentButton';
 import ResetPasswordButton from '@/components/ui/ResetPasswordButton';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { getStudentsPageAction } from '@/actions/admin-actions';
+
+const PAGE_SIZE = 10;
 
 interface Student {
   _id: string;
@@ -16,17 +19,76 @@ interface Student {
   poin_keaktifan: number;
 }
 
-export default function SiswaTable({ students }: { students: Student[] }) {
+export default function SiswaTable({
+  students: initialStudents,
+  query,
+  kelas,
+  totalPages,
+  hideEditDelete = false,
+}: {
+  students: Student[];
+  query: string;
+  kelas: string;
+  totalPages: number;
+  hideEditDelete?: boolean;
+}) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [students, setStudents] = useState(initialStudents);
+  const [loadedPages, setLoadedPages] = useState(initialStudents.length ? 1 : 0);
+  const [currentPage, setCurrentPage] = useState(initialStudents.length ? 1 : 0);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    setStudents(initialStudents);
+    setLoadedPages(initialStudents.length ? 1 : 0);
+    setCurrentPage(initialStudents.length ? 1 : 0);
+  }, [initialStudents, query, kelas]);
+
+  const loadMore = useCallback(async () => {
+    if (isLoading || loadedPages >= totalPages) return;
+    setIsLoading(true);
+    const nextPage = loadedPages + 1;
+    try {
+      const result = await getStudentsPageAction(query, kelas, nextPage);
+      if (result.success && result.students.length) {
+        setStudents((current) => [...current, ...result.students]);
+        setLoadedPages(nextPage);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isLoading, loadedPages, totalPages, query, kelas]);
+
+  useEffect(() => {
+    const markers = document.querySelectorAll<HTMLElement>('[data-student-page]');
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .map((entry) => Number((entry.target as HTMLElement).dataset.studentPage));
+      if (visible.length) setCurrentPage(Math.max(...visible));
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    markers.forEach((marker) => observer.observe(marker));
+    return () => observer.disconnect();
+  }, [students.length]);
+
+  useEffect(() => {
+    const sentinel = document.getElementById('students-load-more');
+    if (!sentinel || loadedPages >= totalPages) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) void loadMore();
+    }, { rootMargin: '300px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore, loadedPages, totalPages]);
 
   const toggleExpand = (id: string) => {
     setExpandedId(expandedId === id ? null : id);
   };
 
   return (
-    <div className="bg-surface rounded-xl shadow border border-border-custom overflow-x-auto">
+    <div className="bg-surface rounded-xl shadow border border-border-custom max-h-[calc(100dvh-320px)] md:max-h-[calc(100dvh-230px)] overflow-auto">
       <table className="w-full text-sm text-left border-collapse">
-        <thead className="bg-foreground/5 text-foreground/70 uppercase font-bold border-b border-border-custom">
+        <thead className="sticky top-0 z-10 bg-surface text-foreground/70 uppercase font-bold border-b border-border-custom">
           <tr>
             <th className="px-6 py-4 hidden md:table-cell">NIS</th>
             <th className="px-6 py-4">Nama Siswa</th>
@@ -36,8 +98,13 @@ export default function SiswaTable({ students }: { students: Student[] }) {
           </tr>
         </thead>
         <tbody className="divide-y divide-border-custom">
-          {students.map((s) => (
+          {students.map((s, index) => (
             <React.Fragment key={s._id}>
+              {index % PAGE_SIZE === 0 && (
+                <tr aria-hidden="true" className="h-px border-0">
+                  <td colSpan={5} className="p-0 border-0"><span data-student-page={Math.floor(index / PAGE_SIZE) + 1} className="block h-px" /></td>
+                </tr>
+              )}
               {/* Main Row */}
               <tr 
                 className={`transition-colors cursor-pointer md:cursor-default ${expandedId === s._id ? 'bg-blue-500/5' : 'hover:bg-foreground/5'}`}
@@ -97,17 +164,17 @@ export default function SiswaTable({ students }: { students: Student[] }) {
                       >
                         📊 Nilai
                       </Link>
-                      <Link
+                      {!hideEditDelete && <Link
                         href={`/admin/siswa/${s._id}`}
                         className="text-blue-500 hover:text-blue-400 font-bold text-xs uppercase"
                       >
                         Edit
-                      </Link>
+                      </Link>}
 
-                      <DeleteStudentButton
+                      {!hideEditDelete && <DeleteStudentButton
                         id={s._id}
                         nama={s.nama_lengkap}
-                      />
+                      />}
 
                       <ResetPasswordButton
                         memberId={s._id}
@@ -136,12 +203,12 @@ export default function SiswaTable({ students }: { students: Student[] }) {
                            >
                               📊 Lihat Nilai
                            </Link>
-                           <Link
+                           {!hideEditDelete && <Link
                               href={`/admin/siswa/${s._id}`}
                               className="flex items-center justify-center gap-2 bg-blue-500/10 text-blue-500 border border-blue-500/20 p-3 rounded-xl font-bold text-xs"
                            >
                               ✏️ Edit Profil
-                           </Link>
+                           </Link>}
                            <div className="flex">
                               <ResetPasswordButton
                                  memberId={s._id}
@@ -149,13 +216,13 @@ export default function SiswaTable({ students }: { students: Student[] }) {
                                  className="w-full h-full flex items-center justify-center gap-2 bg-slate-500/10 text-slate-500 border border-slate-500/20 p-3 rounded-xl font-bold text-xs"
                               />
                            </div>
-                           <div className="flex">
+                           {!hideEditDelete && <div className="flex">
                               <DeleteStudentButton
                                  id={s._id}
                                  nama={s.nama_lengkap}
                                  className="w-full h-full flex items-center justify-center gap-2 bg-red-500/10 text-red-500 border border-red-500/20 p-3 rounded-xl font-bold text-xs"
                               />
-                           </div>
+                           </div>}
                         </div>
                      </div>
                   </td>
@@ -165,13 +232,19 @@ export default function SiswaTable({ students }: { students: Student[] }) {
           ))}
           {students.length === 0 && (
             <tr>
-              <td colSpan={4} className="px-2 py-1">
+              <td colSpan={5} className="px-2 py-1">
                 <MascotEmptyState title="Tidak ada data siswa ditemukan." className="py-1" />
               </td>
             </tr>
           )}
         </tbody>
       </table>
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3 p-4 text-sm text-foreground/70" aria-live="polite">
+          <span>Halaman {currentPage || 1} dari {totalPages}</span>
+          {loadedPages < totalPages && <span id="students-load-more" className="text-foreground/40">{isLoading ? 'Memuat...' : ''}</span>}
+        </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 // Kita buat interface sederhana agar TypeScript tidak protes soal tipe data 'm' dan 'u'
@@ -34,9 +35,10 @@ export async function GET(request: Request) {
     }
 
     await connectDB();
+    const tenant = await requireTenantContext();
 
     // 1. AMBIL DATA MEMBER
-    const members = await Member.find({ kelas: kelas })
+    const members = await Member.find({ kelas, tenant_id: tenant.tenantId })
       .select('_id nama_lengkap jenis_kelamin')
       .lean();
 
@@ -64,7 +66,8 @@ export async function GET(request: Request) {
     // 3. AMBIL DATA USER
     const users = await User.find({ 
       member_id: { $in: memberIds }, 
-      role: "siswa" 
+      role: "siswa",
+      tenant_id: tenant.tenantId,
     })
     .select("user member_id") 
     .lean();

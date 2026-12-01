@@ -6,6 +6,7 @@ import { User, Member } from '@/models';
 import { getGuruList, getJadwalKelas } from '@/lib/jadwal-api';
 import { GuruMap, JadwalItem } from '@/types/jadwal';
 import SiswaJadwalClient from '@/components/siswa/SiswaJadwalClient';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export const metadata: Metadata = {
   title: 'Jadwal Pelajaran Saya - SMAN 1 Margaasih',
@@ -20,9 +21,10 @@ export default async function SiswaJadwalPage() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil Data Akun & Siswa
-  const user = await User.findOne({ user: session.user.email });
+  const user = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
   if (!user || !user.member_id) {
     return (
       <div className="p-8 text-center text-red-600 font-semibold bg-surface rounded-2xl border border-border-custom max-w-xl mx-auto mt-10">
@@ -31,7 +33,7 @@ export default async function SiswaJadwalPage() {
     );
   }
 
-  const student = await Member.findById(user.member_id);
+  const student = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId });
   if (!student || !student.kelas) {
     return (
       <div className="p-8 text-center text-yellow-600 font-semibold bg-surface rounded-2xl border border-border-custom max-w-xl mx-auto mt-10">

@@ -18,6 +18,12 @@ jest.mock('@/lib/auth', () => ({
   }))
 }));
 
+const tenantId = new mongoose.Types.ObjectId();
+let mockTenantUserId = '';
+jest.mock('@/lib/tenant-context', () => ({
+  requireTenantContext: jest.fn(async () => ({ tenantId: tenantId.toString(), role: 'admin', userId: mockTenantUserId, memberId: null })),
+}));
+
 // --- 3. MOCKING DATABASE CONNECTION ---
 jest.mock('@/lib/db', () => ({
   connectDB: jest.fn(async () => {
@@ -50,10 +56,11 @@ describe('Server Actions Tests', () => {
   // ================= TEST CASE 1: RESET DATABASE =================
   it('Harus menghapus semua data KECUALI admin saat Reset Database dijalankan', async () => {
     // Setup Data
-    await User.create({ user: 'admin@test.com', password: md5('admin123'), role: 'admin' });
-    await User.create({ user: 'siswa@test.com', password: md5('siswa123'), role: 'siswa' });
-    await Member.create({ nama_lengkap: 'Budi Santoso', nis: '12345', kelas: 'X 1' });
-    await Tugas.create({ judul: 'Tugas Matematika', kelas: 'X 1', deadline: new Date() });
+    const admin = await User.create({ user: 'admin@test.com', password: md5('admin123'), role: 'admin', tenant_id: tenantId });
+    mockTenantUserId = admin._id.toString();
+    await User.create({ user: 'siswa@test.com', password: md5('siswa123'), role: 'siswa', tenant_id: tenantId });
+    await Member.create({ nama_lengkap: 'Budi Santoso', nis: '12345', kelas: 'X 1', tenant_id: tenantId });
+    await Tugas.create({ judul: 'Tugas Matematika', kelas: 'X 1', deadline: new Date(), tenant_id: tenantId });
 
     expect(await User.countDocuments()).toBe(2);
     expect(await Tugas.countDocuments()).toBe(1);
@@ -75,7 +82,8 @@ describe('Server Actions Tests', () => {
 
   // ================= TEST CASE 2: GANTI PASSWORD =================
   it('Harus berhasil ganti password jika password lama benar', async () => {
-    await User.create({ user: 'admin@test.com', password: md5('passwordLama'), role: 'admin' });
+    const user = await User.create({ user: 'admin@test.com', password: md5('passwordLama'), role: 'admin', tenant_id: tenantId });
+    mockTenantUserId = user._id.toString();
 
     const formData = new FormData();
     formData.append('oldPass', 'passwordLama');
@@ -91,7 +99,8 @@ describe('Server Actions Tests', () => {
   });
 
   it('Harus GAGAL ganti password jika password lama salah', async () => {
-    await User.create({ user: 'admin@test.com', password: md5('passwordLama'), role: 'admin' });
+    const user = await User.create({ user: 'admin@test.com', password: md5('passwordLama'), role: 'admin', tenant_id: tenantId });
+    mockTenantUserId = user._id.toString();
 
     const formData = new FormData();
     formData.append('oldPass', 'passwordSalah'); 

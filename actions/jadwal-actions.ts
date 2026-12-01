@@ -12,6 +12,7 @@ import {
   getAllJadwal
 } from '@/lib/jadwal-api';
 import { GuruMap, GuruScheduleSearchResult, JadwalItem } from '@/types/jadwal';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 /**
  * Server action untuk mengambil data guru (dapat diakses Admin, Guru, dan Siswa)
@@ -55,13 +56,14 @@ export async function getJadwalSiswaAction(): Promise<{
     const { connectDB } = await import('@/lib/db');
     const { User, Member } = await import('@/models');
     await connectDB();
+    const tenant = await requireTenantContext();
 
-    const userDoc = await User.findOne({ user: session.user.email });
+    const userDoc = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId });
     if (!userDoc?.member_id) {
       return { success: false, data: [], kelasDb: '', kelasApi: '', message: 'Profil siswa tidak ditemukan' };
     }
 
-    const memberDoc = await Member.findById(userDoc.member_id);
+    const memberDoc = await Member.findOne({ _id: tenant.memberId, tenant_id: tenant.tenantId });
     if (!memberDoc?.kelas) {
       return { success: false, data: [], kelasDb: '', kelasApi: '', message: 'Data kelas siswa belum diatur di sistem' };
     }
@@ -95,6 +97,12 @@ export async function getJadwalKelasAction(kelas: string): Promise<{
       return { success: false, data: [], message: 'Unauthorized' };
     }
 
+    const { connectDB } = await import('@/lib/db');
+    const { Classroom } = await import('@/models');
+    await connectDB();
+    const tenant = await requireTenantContext();
+    const allowedClass = await Classroom.findOne({ tenant_id: tenant.tenantId, nama: kelas }).select('_id').lean();
+    if (!allowedClass) return { success: false, data: [], message: 'Kelas tidak ditemukan pada tenant ini' };
     const data = await getJadwalKelas(kelas);
     return { success: true, data };
   } catch (error: any) {

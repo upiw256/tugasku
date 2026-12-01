@@ -4,6 +4,7 @@ import { PengerjaanKuis, Member, User } from '@/models';
 import { redirect } from 'next/navigation';
 import QuizHistoryTable from '@/components/ui/QuizHistoryTable';
 import AnimatedNumber from '@/components/ui/AnimatedNumber';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function SiswaNilaiPage() {
   const session = await auth();
@@ -12,8 +13,9 @@ export default async function SiswaNilaiPage() {
   }
 
   await connectDB();
-  const currentUser = await User.findById(session.user.id).lean();
-  const student = await Member.findById(currentUser?.member_id).lean();
+  const tenant = await requireTenantContext();
+  const currentUser = await User.findOne({ _id: tenant.userId, tenant_id: tenant.tenantId }).lean();
+  const student = await Member.findOne({ _id: currentUser?.member_id, tenant_id: tenant.tenantId }).lean();
 
   if (!student) {
     return <div className="p-10 text-center">Data siswa tidak ditemukan.</div>;
@@ -22,6 +24,7 @@ export default async function SiswaNilaiPage() {
   // Ambil semua pengerjaan kuis yang sudah disubmit
   const historyRaw = await PengerjaanKuis.find({ 
     member_id: student._id, 
+    tenant_id: tenant.tenantId,
     status: 'SUBMITTED' 
   }).populate('kuis_id').sort({ updatedAt: -1 }).lean() as any[];
 

@@ -6,10 +6,15 @@ import ExcelJS from 'exceljs';
 import { revalidatePath } from 'next/cache';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
 import { sendNewItemPush } from '@/lib/push-notifications';
+import { requireTenantContext } from '@/lib/tenant-context';
+import { findTenantClassrooms } from '@/lib/tenant-data';
+import { getTeacherTaskManagementScope, teacherCanCreateTask, teacherCanManageTask } from '@/lib/teacher-access';
 
 
 export async function importTasksAction(formData: FormData) {
   await connectDB();
+  const tenant = await requireTenantContext();
+  if (tenant.role !== 'admin') return { success: false, message: 'Akses ditolak' };
   const file = formData.get('file') as File;
 
   if (!file) return { success: false, message: 'File tidak ditemukan' };
@@ -55,6 +60,7 @@ export async function importTasksAction(formData: FormData) {
 
           // 3. Simpan ke DB
           await Tugas.create({
+            tenant_id: tenant.tenantId,
             judul,
             deskripsi,
             deadline,
@@ -81,14 +87,23 @@ export async function importTasksAction(formData: FormData) {
 export async function deleteTaskAction(tugasId: string) {
   try {
     await connectDB();
+    const tenant = await requireTenantContext();
+    if (tenant.role !== 'admin' && tenant.role !== 'guru') return { success: false, message: 'Akses ditolak' };
 
     // 1. Hapus Tugasnya
-    await Tugas.findByIdAndDelete(tugasId);
+    const task = await Tugas.findOne({ _id: tugasId, tenant_id: tenant.tenantId }).lean();
+    if (!task) return { success: false, message: 'Tugas tidak ditemukan' };
+    if (tenant.role === 'guru') {
+      const scope = await getTeacherTaskManagementScope(tenant.tenantId!, tenant.userId!);
+      if (!teacherCanManageTask(scope, task)) return { success: false, message: 'Anda tidak memiliki akses ke tugas ini' };
+    }
+    await Tugas.findOneAndDelete({ _id: tugasId, tenant_id: tenant.tenantId });
 
     // 2. Hapus semua nilai siswa yang terkait tugas ini (Biar database bersih)
-    await Nilai.deleteMany({ tugas_id: tugasId });
+    await Nilai.deleteMany({ tugas_id: tugasId, tenant_id: tenant.tenantId });
 
     revalidatePath('/admin/tugas');
+    revalidatePath('/guru');
     return { success: true, message: 'Tugas berhasil dihapus' };
   } catch (error) {
     await logAktivitasSiswa({ aksi: `System Error (${'D:/Js/tugasku/actions/task-actions.ts'}): ${(error as any)?.message || String(error)}`, tipe: 'error' }).catch(() => {});
@@ -99,8 +114,11 @@ export async function deleteTaskAction(tugasId: string) {
 export async function createTaskAction(formData: FormData) {
   try {
     await connectDB();
+    const tenant = await requireTenantContext();
+    if (tenant.role !== 'admin' && tenant.role !== 'guru') return { success: false, message: 'Akses ditolak' };
 
     const judul = formData.get('judul') as string;
+    const mata_pelajaran = String(formData.get('mata_pelajaran') || '').trim();
     const deskripsi = formData.get('deskripsi') as string;
     const deadlineString = formData.get('deadline') as string;
     const kelasRaw = formData.get('kelas') as string;
@@ -110,23 +128,31 @@ export async function createTaskAction(formData: FormData) {
       return { success: false, message: 'Judul, Deadline, dan Kelas wajib diisi!' };
     }
 
-    // 1. Format Kelas (Pisahkan koma menjadi array)
-    // Contoh input: "XI 1, XI 2" -> Menjadi ["XI 1", "XI 2"]
-    const listKelas = kelasRaw.includes(',') 
-      ? kelasRaw.split(',').map(k => k.trim()) 
+    const listKelas = kelasRaw.includes(',')
+      ? kelasRaw.split(',').map((kelas) => kelas.trim()).filter(Boolean)
       : [kelasRaw.trim()];
+    const classrooms = await findTenantClassrooms(tenant.tenantId!, listKelas);
+    if (!classrooms?.length || classrooms.length !== listKelas.length) return { success: false, message: 'Pilih kelas yang terdaftar di tenant ini.' };
+    if (tenant.role === 'guru') {
+      const scope = await getTeacherTaskManagementScope(tenant.tenantId!, tenant.userId!);
+      if (!teacherCanCreateTask(scope, listKelas, mata_pelajaran)) return { success: false, message: 'Mapel dan kelas harus sesuai penugasan mengajar Anda.' };
+    }
 
     // 2. Simpan ke Database
     const newTask = await Tugas.create({
+      tenant_id: tenant.tenantId,
       judul,
+      mata_pelajaran,
       deskripsi,
       deadline: new Date(deadlineString),
-      kelas: listKelas
+      kelas: listKelas,
+      classroom_ids: classrooms.map((classroom) => classroom._id),
     });
 
-    await sendNewItemPush({ id: newTask._id.toString(), type: 'tugas', title: newTask.judul, classes: listKelas });
+    await sendNewItemPush({ id: newTask._id.toString(), type: 'tugas', title: newTask.judul, classes: listKelas, tenantId: tenant.tenantId ?? undefined });
 
     revalidatePath('/admin/tugas');
+    revalidatePath('/guru');
     return { success: true, message: 'Berhasil membuat tugas baru!' };
 
   } catch (error) {
@@ -140,6 +166,8 @@ export async function createTaskAction(formData: FormData) {
 export async function createTaskKelompokAction(formData: FormData) {
   try {
     await connectDB();
+    const tenant = await requireTenantContext();
+    if (tenant.role !== 'admin') return { success: false, message: 'Akses ditolak' };
 
     const judul = formData.get('judul') as string;
     const deskripsi = formData.get('deskripsi') as string;
@@ -156,6 +184,7 @@ export async function createTaskKelompokAction(formData: FormData) {
       : [kelasRaw.trim()];
 
     const newTugas = await Tugas.create({
+      tenant_id: tenant.tenantId,
       judul,
       deskripsi,
       deadline: new Date(deadlineString),
@@ -164,14 +193,14 @@ export async function createTaskKelompokAction(formData: FormData) {
       tipe_tugas: 'kelompok'
     });
 
-    await sendNewItemPush({ id: newTugas._id.toString(), type: 'tugas', title: newTugas.judul, classes: listKelas });
+    await sendNewItemPush({ id: newTugas._id.toString(), type: 'tugas', title: newTugas.judul, classes: listKelas, tenantId: tenant.tenantId ?? undefined });
 
     // Ambil semua kelompok yang ada di kelas-kelas tersebut
     // Kita anggap Kelompok sudah direfactor importnya jika butuh.
     // Karena kita tidak impor Kelompok di atas, kita perlu pastikan modelnya jalan.
     const { Kelompok } = await import('@/models');
     
-    const groups = await Kelompok.find({ kelas: { $in: listKelas } });
+    const groups = await Kelompok.find({ tenant_id: tenant.tenantId, kelas: { $in: listKelas } });
     
     // Siapkan nilai untuk semua anggota grup yang eksis
     if (groups.length > 0) {
@@ -182,6 +211,7 @@ export async function createTaskKelompokAction(formData: FormData) {
             Nilai.create({
               member_id: memberId,
               tugas_id: newTugas._id,
+              tenant_id: tenant.tenantId,
               nilai: 0
             })
           );

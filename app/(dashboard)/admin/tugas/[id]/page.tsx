@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import { Tugas, Member } from '@/models'; // Pastikan import Member
 import { notFound, redirect } from 'next/navigation';
 import EditTaskForm from '@/components/forms/EditTaskForm';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 interface PageProps {
   params: Promise<{
@@ -18,11 +19,12 @@ export default async function EditTugasPage({ params }: PageProps) {
   const { id } = await params;
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil Data Tugas
   let task = null;
   try {
-      const taskRaw = await Tugas.findById(id).lean();
+      const taskRaw = await Tugas.findOne({ _id: id, tenant_id: tenant.tenantId }).lean();
       if (!taskRaw) return notFound();
       task = JSON.parse(JSON.stringify(taskRaw));
   } catch (error) {
@@ -31,7 +33,7 @@ export default async function EditTugasPage({ params }: PageProps) {
 
   // 2. AMBIL LIST KELAS DARI DATA SISWA (MEMBER)
   // .distinct('kelas') akan mengambil semua nilai unik di kolom kelas
-  const rawClasses = await Member.distinct('kelas');
+  const rawClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   
   // Kita sort agar urut (X, XI, XII)
   const classList = rawClasses.sort();

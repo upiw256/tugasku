@@ -4,6 +4,7 @@ import { Member, SoalPG, PengerjaanKuis } from '@/models';
 import { redirect } from 'next/navigation';
 import KuisManager from '@/components/admin/KuisManager';
 import { unstable_noStore as noStore } from 'next/cache';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,17 +17,18 @@ export default async function AdminKuisPage() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
   
   try {
     // Ambil daftar kelas yang tersedia
-    const availableClasses = await Member.distinct('kelas');
+    const availableClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
     
     // Ambil kuis yang sudah ada
-    const dataKuis = await SoalPG.find({}).sort({ tanggal_dibuat: -1 }).lean();
+    const dataKuis = await SoalPG.find({ tenant_id: tenant.tenantId }).sort({ tanggal_dibuat: -1 }).lean();
  
     // Cek apakah setiap kuis sudah ada pengerjaan
     const existingKuis = await Promise.all(dataKuis.map(async (k: any) => {
-      const sudahAdaJawaban = await PengerjaanKuis.exists({ kuis_id: k._id });
+      const sudahAdaJawaban = await PengerjaanKuis.exists({ kuis_id: k._id, tenant_id: tenant.tenantId });
       return {
         _id: k._id.toString(),
         judul: k.judul || "Tanpa Judul",

@@ -3,6 +3,7 @@ import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiPaginated, apiError } from '@/lib/api/response';
 import { connectDB } from '@/lib/db';
 import { Nilai, Member } from '@/models';
+import { getTeacherClassroomIds } from '@/lib/teacher-access';
 
 // GET /api/v1/nilai
 export const GET = createApiHandler(
@@ -16,7 +17,7 @@ export const GET = createApiHandler(
     const memberIdParam = searchParams.get('member_id');
     const kelasParam = searchParams.get('kelas');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
     // RBAC: Siswa can only see their own submissions
     if (ctx.user?.role === 'siswa') {
@@ -24,6 +25,14 @@ export const GET = createApiHandler(
         return apiError('Profil siswa tidak terhubung dengan akun ini', 'FORBIDDEN', 403);
       }
       query.member_id = ctx.user.member_id;
+    } else if (ctx.user?.role === 'guru') {
+      const classroomIds = [...await getTeacherClassroomIds(ctx.tenantId!, ctx.user.sub)];
+      const assignedMembers = await Member.find({ tenant_id: ctx.tenantId, classroom_id: { $in: classroomIds } }).select('_id').lean();
+      const memberIds = assignedMembers.map((member: any) => member._id.toString());
+      if (memberIdParam && !memberIds.includes(memberIdParam)) {
+        return apiError('Anda tidak ditugaskan mengajar siswa ini', 'FORBIDDEN', 403);
+      }
+      query.member_id = memberIdParam || { $in: memberIds };
     } else if (memberIdParam) {
       query.member_id = memberIdParam;
     }
@@ -34,7 +43,7 @@ export const GET = createApiHandler(
 
     // Filter by class if provided
     if (kelasParam && ctx.user?.role === 'admin') {
-      const classMembers = await Member.find({ kelas: kelasParam }).select('_id').lean();
+      const classMembers = await Member.find({ kelas: kelasParam, tenant_id: ctx.tenantId }).select('_id').lean();
       const memberIds = classMembers.map((m: any) => m._id);
       if (query.member_id) {
         // Intersect
@@ -45,8 +54,8 @@ export const GET = createApiHandler(
 
     const total = await Nilai.countDocuments(query);
     const submissions = await Nilai.find(query)
-      .populate('member_id', 'nis nama_lengkap kelas jenis_kelamin')
-      .populate('tugas_id', 'judul deadline tipe_tugas tipe_pengumpulan is_active')
+      .populate({ path: 'member_id', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap kelas jenis_kelamin' })
+      .populate({ path: 'tugas_id', match: { tenant_id: ctx.tenantId }, select: 'judul deadline tipe_tugas tipe_pengumpulan is_active' })
       .sort({ tanggal_mengumpulkan: -1 })
       .skip((page - 1) * limit)
       .limit(limit)

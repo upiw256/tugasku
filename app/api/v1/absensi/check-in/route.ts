@@ -24,7 +24,7 @@ export const POST = createApiHandler(
       return apiError('Profil siswa tidak ditemukan', 'FORBIDDEN', 403);
     }
 
-    const member = await Member.findById(memberId);
+    const member = await Member.findOne({ _id: memberId, tenant_id: ctx.tenantId });
     if (!member) {
       return apiError('Data siswa tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -35,6 +35,7 @@ export const POST = createApiHandler(
 
     const existing = await Absensi.findOne({
       member_id: memberId,
+      tenant_id: ctx.tenantId,
       tanggal: today,
     });
 
@@ -44,13 +45,14 @@ export const POST = createApiHandler(
 
     const newAbsen = await Absensi.create({
       member_id: memberId,
+      tenant_id: ctx.tenantId,
       tanggal: today,
       waktu: new Date(),
       status,
     });
 
     // Reward points (+2 keaktifan for checking in)
-    await Member.findByIdAndUpdate(memberId, { $inc: { poin_keaktifan: 2 } });
+    await Member.findOneAndUpdate({ _id: memberId, tenant_id: ctx.tenantId }, { $inc: { poin_keaktifan: 2 } });
 
     await logAktivitasSiswa({
       nama_siswa: member.nama_lengkap,

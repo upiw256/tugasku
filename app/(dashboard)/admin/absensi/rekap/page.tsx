@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import { Absensi, Member } from '@/models';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function RekapAbsensiRangePage({ 
   searchParams 
@@ -13,6 +14,7 @@ export default async function RekapAbsensiRangePage({
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
   const params = await searchParams;
 
   const now = new Date();
@@ -23,13 +25,13 @@ export default async function RekapAbsensiRangePage({
   const endDate = params.end || defaultEnd;
   const selectedKelas = params.kelas || '';
 
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   const sortedClasses = distinctClasses.sort();
 
   let rekapData: any[] = [];
   
   if (selectedKelas) {
-    const students = await Member.find({ kelas: selectedKelas }).sort({ nama_lengkap: 1 }).lean();
+    const students = await Member.find({ kelas: selectedKelas, tenant_id: tenant.tenantId }).sort({ nama_lengkap: 1 }).lean();
 
     const startObj = new Date(startDate);
     const endObj = new Date(endDate);
@@ -37,6 +39,7 @@ export default async function RekapAbsensiRangePage({
 
     const logs = await Absensi.find({
       member_id: { $in: students.map(s => s._id) },
+      tenant_id: tenant.tenantId,
       waktu: { $gte: startObj, $lte: endObj }
     }).lean();
 

@@ -17,10 +17,12 @@ export interface LogItem {
 export default function RealtimeLog({ 
   initialLogs, 
   studentNameFilter,
+  tenantId,
   role = 'admin' 
 }: { 
   initialLogs: LogItem[], 
   studentNameFilter?: string,
+  tenantId: string,
   role?: 'admin' | 'siswa' 
 }) {
   const [logs, setLogs] = useState<LogItem[]>(initialLogs);
@@ -42,8 +44,10 @@ export default function RealtimeLog({
   };
 
   useEffect(() => {
+    if (role !== 'admin') return;
     // Subscribe to pusher channel
-    const channel = pusherClient.subscribe('admin-logs');
+    const channelName = `private-admin-logs-${tenantId}`;
+    const channel = pusherClient.subscribe(channelName);
 
     channel.bind('new-log', (newLog: LogItem) => {
       // If filtering by student, only keep their logs
@@ -66,9 +70,9 @@ export default function RealtimeLog({
     return () => {
       channel.unbind('new-log');
       channel.unbind('clear-logs');
-      pusherClient.unsubscribe('admin-logs');
+      pusherClient.unsubscribe(channelName);
     };
-  }, []);
+  }, [role, tenantId]);
 
   const getLogStyle = (tipe: string) => {
     switch (tipe) {

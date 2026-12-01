@@ -4,21 +4,23 @@ import { Member, Nilai, Tugas } from '@/models';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function AdminDashboard() {
   const session = await auth();
   if (!session || session.user.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil Data Statistik Utama
-  const totalSiswa = await Member.countDocuments();
-  const totalTugas = await Tugas.countDocuments();
-  const totalPengumpulan = await Nilai.countDocuments();
+  const totalSiswa = await Member.countDocuments({ tenant_id: tenant.tenantId });
+  const totalTugas = await Tugas.countDocuments({ tenant_id: tenant.tenantId });
+  const totalPengumpulan = await Nilai.countDocuments({ tenant_id: tenant.tenantId });
   
   // 2. Ambil 5 Pengumpulan Terakhir (Recent Activity)
   // Menggunakan .populate() agar kita dapat Nama Siswa & Judul Tugas, bukan cuma ID-nya
-  const recentSubmissions = await Nilai.find()
+  const recentSubmissions = await Nilai.find({ tenant_id: tenant.tenantId })
     .sort({ tanggal_mengumpulkan: -1 })
     .limit(5)
     .populate('member_id', 'nama_lengkap kelas') // Ambil field nama_lengkap & kelas dari Member

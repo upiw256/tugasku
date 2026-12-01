@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { PengerjaanKuis } from '@/models';
+import { PengerjaanKuis, SoalPG } from '@/models';
 import { auth } from '@/lib/auth';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function PATCH(req: Request) {
@@ -15,8 +16,14 @@ export async function PATCH(req: Request) {
     const { pengerjaan_id } = await req.json();
 
     await connectDB();
+    const tenant = await requireTenantContext();
 
-    const updated = await PengerjaanKuis.findByIdAndUpdate(pengerjaan_id, {
+    const pengerjaan = await PengerjaanKuis.findOne({ _id: pengerjaan_id, tenant_id: tenant.tenantId }).select('kuis_id').lean();
+    if (!pengerjaan) return NextResponse.json({ error: 'Data pengerjaan tidak ditemukan' }, { status: 404 });
+    const kuis = await SoalPG.findOne({ _id: pengerjaan.kuis_id, tenant_id: tenant.tenantId }).select('_id').lean();
+    if (!kuis) return NextResponse.json({ error: 'Kuis tidak ditemukan' }, { status: 404 });
+
+    const updated = await PengerjaanKuis.findOneAndUpdate({ _id: pengerjaan_id, tenant_id: tenant.tenantId, kuis_id: pengerjaan.kuis_id }, {
       mulai_mengerjakan: new Date(),
       status: 'DRAFT' // Pastikan statusnya draft agar bisa dikerjakan lagi kalau tadinya sudah selesai
     }, { new: true });

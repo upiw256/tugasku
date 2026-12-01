@@ -3,6 +3,9 @@ import ExcelJS from 'exceljs';
 import { connectDB } from '@/lib/db';
 import { Tugas, Member } from '@/models';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { auth } from '@/lib/auth';
+import { requireTenantContext } from '@/lib/tenant-context';
+import { getTeacherClassroomIds, teacherCanAccessTask } from '@/lib/teacher-access';
 
 
 export async function GET(
@@ -10,18 +13,29 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await auth();
+    if (session?.user?.role !== 'admin' && session?.user?.role !== 'guru') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     await connectDB();
+    const tenant = await requireTenantContext();
     const { id } = await params;
 
-    const tugas = await Tugas.findById(id);
+    const tugas = await Tugas.findOne({ _id: id, tenant_id: tenant.tenantId });
     if (!tugas) {
+      return NextResponse.json({ error: 'Tugas tidak ditemukan' }, { status: 404 });
+    }
+    const assignedClassroomIds = session.user.role === 'guru'
+      ? await getTeacherClassroomIds(tenant.tenantId, tenant.userId)
+      : null;
+    if (assignedClassroomIds && !(await teacherCanAccessTask(tenant.tenantId, tenant.userId, tugas))) {
       return NextResponse.json({ error: 'Tugas tidak ditemukan' }, { status: 404 });
     }
 
     const classes = Array.isArray(tugas.kelas) ? tugas.kelas : [tugas.kelas];
 
     // Ambil semua siswa dari kelas-kelas tersebut
-    const students = await Member.find({ kelas: { $in: classes } }).sort({ nama_lengkap: 1 });
+    const studentFilter: any = { tenant_id: tenant.tenantId, kelas: { $in: classes } };
+    if (assignedClassroomIds) studentFilter.classroom_id = { $in: [...assignedClassroomIds] };
+    const students = await Member.find(studentFilter).sort({ nama_lengkap: 1 });
 
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Input Nilai');

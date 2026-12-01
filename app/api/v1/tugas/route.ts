@@ -20,7 +20,7 @@ export const GET = createApiHandler(
     const tipeTugas = searchParams.get('tipe_tugas');
     const search = searchParams.get('search');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
 
     // Filter by class
     const targetKelas = ctx.user?.role === 'siswa' ? ctx.user.kelas : kelasParam;
@@ -85,7 +85,7 @@ export const GET = createApiHandler(
 
 // POST /api/v1/tugas (Admin only)
 export const POST = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx: ApiContext) => {
     const body = await req.json();
     const data = CreateTugasSchema.parse(body);
 
@@ -98,6 +98,7 @@ export const POST = createApiHandler(
       : [String(data.kelas).trim()];
 
     const newTask = await Tugas.create({
+      tenant_id: ctx.tenantId,
       judul: data.judul.trim(),
       deskripsi: data.deskripsi || '',
       deadline: new Date(data.deadline),
@@ -113,11 +114,12 @@ export const POST = createApiHandler(
       type: 'tugas',
       title: newTask.judul,
       classes: listKelas,
+      tenantId: ctx.tenantId ?? undefined,
     });
 
     // If group task, auto-populate Nilai placeholders for members of existing groups
     if (data.tipe_tugas === 'kelompok') {
-      const groups = await Kelompok.find({ kelas: { $in: listKelas } });
+      const groups = await Kelompok.find({ tenant_id: ctx.tenantId, kelas: { $in: listKelas } });
       if (groups.length > 0) {
         const nilaiInserts: any[] = [];
         for (const g of groups) {
@@ -126,6 +128,7 @@ export const POST = createApiHandler(
               nilaiInserts.push({
                 member_id: memberId,
                 tugas_id: newTask._id,
+                tenant_id: ctx.tenantId,
                 nilai: 0,
               });
             }

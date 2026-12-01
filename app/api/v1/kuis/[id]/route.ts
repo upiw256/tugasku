@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiSuccess, apiError } from '@/lib/api/response';
 import { connectDB } from '@/lib/db';
-import { SoalPG, PengerjaanKuis } from '@/models';
+import { Member, SoalPG, PengerjaanKuis } from '@/models';
 
 // GET /api/v1/kuis/[id]
 export const GET = createApiHandler(
@@ -10,7 +10,7 @@ export const GET = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const kuis = await SoalPG.findById(id).lean();
+    const kuis = await SoalPG.findOne({ _id: id, tenant_id: ctx.tenantId }).lean();
     if (!kuis) {
       return apiError('Kuis tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -25,6 +25,15 @@ export const GET = createApiHandler(
     else isAvailable = now >= startTime && now <= endTime;
 
     const isStudent = ctx.user?.role === 'siswa';
+    if (isStudent) {
+      const member = ctx.user?.member_id
+        ? await Member.findOne({ _id: ctx.user.member_id, tenant_id: ctx.tenantId }).select('kelas').lean()
+        : null;
+      const quizClasses = Array.isArray((kuis as any).kelas) ? (kuis as any).kelas : [(kuis as any).kelas];
+      if (!member || !quizClasses.includes(member.kelas)) {
+        return apiError('Kuis tidak tersedia untuk kelas Anda', 'FORBIDDEN', 403);
+      }
+    }
 
     // Sanitize questions: strip 'jawaban_benar' for students!
     const sanitizedSoal = ((kuis as any).daftar_soal || []).map((soal: any) => {
@@ -61,6 +70,7 @@ export const GET = createApiHandler(
       const pengerjaan = await PengerjaanKuis.findOne({
         kuis_id: id,
         member_id: ctx.user.member_id,
+        tenant_id: ctx.tenantId,
       }).lean();
 
       result.my_progress = pengerjaan ? {
@@ -76,7 +86,7 @@ export const GET = createApiHandler(
 
     // If admin, attach summary statistics
     if (!isStudent) {
-      const submissions = await PengerjaanKuis.find({ kuis_id: id }).lean();
+      const submissions = await PengerjaanKuis.find({ kuis_id: id, tenant_id: ctx.tenantId }).lean();
       const submitted = submissions.filter((s: any) => s.status === 'SUBMITTED');
       const totalScore = submitted.reduce((acc: number, cur: any) => acc + (cur.nilai || 0), 0);
       const avgScore = submitted.length > 0 ? Math.round(totalScore / submitted.length) : 0;
@@ -103,7 +113,14 @@ export const PUT = createApiHandler(
     const body = await req.json();
 
     await connectDB();
-    const updateData: any = { ...body };
+    const updateData: any = {
+      judul: body.judul,
+      deskripsi: body.deskripsi,
+      daftar_soal: body.daftar_soal,
+      durasi: body.durasi,
+      status_manual: body.status_manual,
+      tenant_id: ctx.tenantId,
+    };
 
     if (body.waktu_mulai) updateData.waktu_mulai = new Date(body.waktu_mulai);
     if (body.waktu_selesai) updateData.waktu_selesai = new Date(body.waktu_selesai);
@@ -111,7 +128,11 @@ export const PUT = createApiHandler(
       updateData.kelas = Array.isArray(body.kelas) ? body.kelas : [body.kelas];
     }
 
-    const updated = await SoalPG.findByIdAndUpdate(id, { $set: updateData }, { new: true }).lean();
+    const updated = await SoalPG.findOneAndUpdate(
+      { _id: id, tenant_id: ctx.tenantId },
+      { $set: updateData },
+      { new: true }
+    ).lean();
     if (!updated) {
       return apiError('Kuis tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -138,13 +159,13 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const deleted = await SoalPG.findByIdAndDelete(id);
+    const deleted = await SoalPG.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!deleted) {
       return apiError('Kuis tidak ditemukan', 'NOT_FOUND', 404);
     }
 
     // Clean up student answers for this quiz
-    await PengerjaanKuis.deleteMany({ kuis_id: id });
+    await PengerjaanKuis.deleteMany({ kuis_id: id, tenant_id: ctx.tenantId });
 
     return apiSuccess({ id }, 'Kuis dan data pengerjaan berhasil dihapus');
   },

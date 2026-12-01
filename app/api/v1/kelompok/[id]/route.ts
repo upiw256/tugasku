@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiSuccess, apiError } from '@/lib/api/response';
 import { connectDB } from '@/lib/db';
-import { Kelompok } from '@/models';
+import { Kelompok, Member } from '@/models';
 
 // GET /api/v1/kelompok/[id]
 export const GET = createApiHandler(
@@ -10,9 +10,9 @@ export const GET = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const group = await Kelompok.findById(id)
-      .populate('ketua', 'nis nama_lengkap kelas')
-      .populate('anggota', 'nis nama_lengkap kelas')
+    const group = await Kelompok.findOne({ _id: id, tenant_id: ctx.tenantId })
+      .populate({ path: 'ketua', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap kelas' })
+      .populate({ path: 'anggota', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap kelas' })
       .lean();
 
     if (!group) {
@@ -46,10 +46,18 @@ export const PUT = createApiHandler(
     if (body.kelas) updateData.kelas = body.kelas.trim();
     if (body.ketua_id) updateData.ketua = body.ketua_id;
     if (Array.isArray(body.anggota_ids)) updateData.anggota = body.anggota_ids;
+    const existingGroup = await Kelompok.findOne({ _id: id, tenant_id: ctx.tenantId }).select('kelas').lean();
+    if (!existingGroup) return apiError('Kelompok tidak ditemukan', 'NOT_FOUND', 404);
+    const targetClass = updateData.kelas || existingGroup.kelas;
+    const memberIds = [...new Set([...(updateData.anggota || []), ...(updateData.ketua ? [updateData.ketua] : [])])];
+    if (memberIds.length) {
+      const members = await Member.find({ _id: { $in: memberIds }, tenant_id: ctx.tenantId, kelas: targetClass }).select('_id').lean();
+      if (members.length !== memberIds.length) return apiError('Anggota kelompok tidak valid untuk tenant ini', 'VALIDATION_ERROR', 400);
+    }
 
-    const updated = await Kelompok.findByIdAndUpdate(id, { $set: updateData }, { new: true })
-      .populate('ketua', 'nis nama_lengkap')
-      .populate('anggota', 'nis nama_lengkap');
+    const updated = await Kelompok.findOneAndUpdate({ _id: id, tenant_id: ctx.tenantId }, { $set: updateData }, { new: true })
+      .populate({ path: 'ketua', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap' })
+      .populate({ path: 'anggota', match: { tenant_id: ctx.tenantId }, select: 'nis nama_lengkap' });
 
     if (!updated) {
       return apiError('Kelompok tidak ditemukan', 'NOT_FOUND', 404);
@@ -76,7 +84,7 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const deleted = await Kelompok.findByIdAndDelete(id);
+    const deleted = await Kelompok.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!deleted) {
       return apiError('Kelompok tidak ditemukan', 'NOT_FOUND', 404);
     }

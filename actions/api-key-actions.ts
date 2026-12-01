@@ -5,6 +5,7 @@ import { connectDB } from '@/lib/db';
 import { ApiKey } from '@/models';
 import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export interface ApiKeyItem {
   id: string;
@@ -31,7 +32,9 @@ async function verifyAdmin() {
   if (!session || session.user.role !== 'admin') {
     throw new Error('Akses ditolak: Hanya admin yang diizinkan mengelola API Key.');
   }
-  return session;
+  const tenant = await requireTenantContext();
+  if (tenant.role !== 'admin') throw new Error('Akses ditolak.');
+  return tenant;
 }
 
 export async function getApiKeysAction(): Promise<{
@@ -41,10 +44,10 @@ export async function getApiKeysAction(): Promise<{
   message?: string;
 }> {
   try {
-    await verifyAdmin();
+    const tenant = await verifyAdmin();
     await connectDB();
 
-    const keys = await ApiKey.find().sort({ created_at: -1 }).lean();
+    const keys = await ApiKey.find({ tenant_id: tenant.tenantId }).sort({ created_at: -1 }).lean();
 
     const formatted: ApiKeyItem[] = keys.map((k: any) => ({
       id: k._id.toString(),
@@ -63,17 +66,9 @@ export async function getApiKeysAction(): Promise<{
       expires_at: k.expires_at ? new Date(k.expires_at).toISOString() : null,
     }));
 
-    const masterKeyString = process.env.MASTER_API_KEY || 'tk_master_margaasih_2026';
-    const isCustom = Boolean(process.env.MASTER_API_KEY);
-
     return {
       success: true,
       data: formatted,
-      masterKey: {
-        key: masterKeyString,
-        is_custom_env: isCustom,
-        rate_limit: 1000,
-      },
     };
   } catch (err: any) {
     return { success: false, message: err.message || 'Gagal memuat daftar API Key' };
@@ -94,7 +89,7 @@ export async function createApiKeyAction(payload: {
   keyData?: ApiKeyItem;
 }> {
   try {
-    await verifyAdmin();
+    const tenant = await verifyAdmin();
     await connectDB();
 
     if (!payload.name || !payload.owner) {
@@ -114,6 +109,7 @@ export async function createApiKeyAction(payload: {
       key: generatedKey,
       name: payload.name.trim(),
       owner: payload.owner.trim(),
+      tenant_id: tenant.tenantId,
       permissions: payload.permissions && payload.permissions.length > 0 ? payload.permissions : ['read', 'write'],
       rate_limit: payload.rate_limit && payload.rate_limit > 0 ? payload.rate_limit : 100,
       allowed_ips: payload.allowed_ips && payload.allowed_ips.length > 0 ? payload.allowed_ips : ['*'],
@@ -152,11 +148,11 @@ export async function toggleApiKeyStatusAction(
   currentStatus: boolean
 ): Promise<{ success: boolean; message: string }> {
   try {
-    await verifyAdmin();
+    const tenant = await verifyAdmin();
     await connectDB();
 
     const updated = await ApiKey.findByIdAndUpdate(
-      id,
+      { _id: id, tenant_id: tenant.tenantId },
       { is_active: !currentStatus },
       { new: true }
     );
@@ -177,10 +173,10 @@ export async function toggleApiKeyStatusAction(
 
 export async function deleteApiKeyAction(id: string): Promise<{ success: boolean; message: string }> {
   try {
-    await verifyAdmin();
+    const tenant = await verifyAdmin();
     await connectDB();
 
-    const deleted = await ApiKey.findByIdAndDelete(id);
+    const deleted = await ApiKey.findOneAndDelete({ _id: id, tenant_id: tenant.tenantId });
     if (!deleted) {
       return { success: false, message: 'API Key tidak ditemukan' };
     }

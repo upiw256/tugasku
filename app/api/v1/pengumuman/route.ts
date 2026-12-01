@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createApiHandler, ApiContext } from '@/lib/api/handler';
-import { apiPaginated, apiSuccess } from '@/lib/api/response';
+import { apiPaginated, apiSuccess, apiError } from '@/lib/api/response';
 import { CreatePengumumanSchema } from '@/lib/api/validation';
 import { connectDB } from '@/lib/db';
 import { Pengumuman } from '@/models';
@@ -9,15 +9,16 @@ import { sendNewItemPush } from '@/lib/push-notifications';
 
 // GET /api/v1/pengumuman (API Key only is sufficient)
 export const GET = createApiHandler(
-  async (req: NextRequest) => {
+  async (req: NextRequest, ctx: ApiContext) => {
     await connectDB();
+    if (!ctx.tenantId) return apiError('Tenant API key belum ditetapkan', 'FORBIDDEN', 403);
     const searchParams = req.nextUrl.searchParams;
 
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20')));
     const prioritas = searchParams.get('prioritas');
 
-    const query: any = {};
+    const query: any = { tenant_id: ctx.tenantId };
     if (prioritas) {
       query.prioritas = prioritas;
     }
@@ -53,12 +54,14 @@ export const POST = createApiHandler(
     const data = CreatePengumumanSchema.parse(body);
 
     await connectDB();
+    if (!ctx.tenantId) return apiError('Tenant API key belum ditetapkan', 'FORBIDDEN', 403);
 
     const newInfo = await Pengumuman.create({
       judul: data.judul.trim(),
       konten: data.konten.trim(),
       prioritas: data.prioritas || 'Info',
       dibuat_oleh: ctx.user?.email || 'admin@sekolah.com',
+      tenant_id: ctx.tenantId,
       tanggal: new Date(),
     });
 
@@ -66,11 +69,12 @@ export const POST = createApiHandler(
       id: newInfo._id.toString(),
       type: 'pengumuman',
       title: newInfo.judul,
+      tenantId: ctx.tenantId,
     });
 
     // Realtime trigger
     try {
-      await pusherServer.trigger('sekolah-channel', 'info-baru', {
+      await pusherServer.trigger(`private-sekolah-${ctx.tenantId}`, 'info-baru', {
         _id: newInfo._id.toString(),
         id: newInfo._id.toString(),
         judul: newInfo.judul,

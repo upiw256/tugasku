@@ -2,8 +2,13 @@ import { connectDB } from '@/lib/db';
 import { Absensi, Member } from '@/models';
 import { NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
+import { auth } from '@/lib/auth';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export async function GET(request: Request) {
+  const session = await auth();
+  if (!session || session.user.role !== 'admin') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const tenant = await requireTenantContext();
   const { searchParams } = new URL(request.url);
   const kelas = searchParams.get('kelas');
   const start = searchParams.get('start');
@@ -16,7 +21,7 @@ export async function GET(request: Request) {
   await connectDB();
 
   // 1. Ambil Data Siswa
-  const students = await Member.find({ kelas }).sort({ nama_lengkap: 1 }).lean();
+  const students = await Member.find({ kelas, tenant_id: tenant.tenantId }).sort({ nama_lengkap: 1 }).lean();
 
   // 2. Ambil Data Absensi
   const startObj = new Date(start);
@@ -25,6 +30,7 @@ export async function GET(request: Request) {
 
   const logs = await Absensi.find({
     member_id: { $in: students.map((s: any) => s._id) },
+    tenant_id: tenant.tenantId,
     waktu: { $gte: startObj, $lte: endObj }
   }).lean();
 

@@ -3,6 +3,7 @@ import { Member } from '@/models';
 import { updateStudentAction } from '@/actions/admin-actions';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function Page({ 
   params,
@@ -12,11 +13,12 @@ export default async function Page({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
   await connectDB();
+  const tenant = await requireTenantContext();
   
   const { id } = await params;
   
   // Ambil data siswa berdasarkan ID di URL
-  const student = await Member.findById(id);
+  const student = await Member.findOne({ _id: id, tenant_id: tenant.tenantId });
   
   if (!student) return <div>Siswa tidak ditemukan</div>;
 

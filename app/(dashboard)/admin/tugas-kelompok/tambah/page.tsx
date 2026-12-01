@@ -4,15 +4,17 @@ import { Member } from '@/models';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import CreateGroupForm from '@/components/ui/CreateGroupForm';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function TambahTugasKelompokPage() {
   const session = await auth();
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // Ambil semua kelas untuk dropdown
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   const sortedClasses = distinctClasses.sort();
 
   return (

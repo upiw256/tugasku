@@ -4,6 +4,7 @@ import { Kelompok, Member } from '@/models';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import DragDropGroupList from '@/components/ui/DragDropGroupList';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function DataKelompokPage({
   searchParams,
@@ -14,23 +15,24 @@ export default async function DataKelompokPage({
   if (session?.user?.role !== 'admin') redirect('/login');
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // 1. Ambil Params
   const params = await searchParams;
   const query = params.q || '';
 
   // 2. Filter Pencarian (Berdasarkan Kelas yang dipilih)
-  const filter = query ? { kelas: query } : {};
+  const filter = query ? { kelas: query, tenant_id: tenant.tenantId } : { tenant_id: tenant.tenantId };
 
   // Ambil daftar kelas yang memiliki kelompok atau dari semua member
-  const distinctClasses = await Member.distinct('kelas');
+  const distinctClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
   const sortedClasses = distinctClasses.sort();
 
   // 3. Query Database (Hanya fetch jika query eksis)
   let kelompokList: any[] = [];
   if (query) {
     kelompokList = await Kelompok.find(filter)
-      .populate('anggota')
+      .populate({ path: 'anggota', match: { tenant_id: tenant.tenantId } })
       .sort({ kelas: 1, nama_kelompok: 1 })
       .lean();
   }

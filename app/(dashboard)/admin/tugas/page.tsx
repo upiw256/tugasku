@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import TugasTable from '@/components/admin/TugasTable';
 import Pagination from '@/components/ui/Pagination';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function KelolaTugasPage({
   searchParams,
@@ -13,6 +14,7 @@ export default async function KelolaTugasPage({
 }) {
   const session = await auth();
   if (session?.user?.role !== 'admin') redirect('/login');
+  const tenant = await requireTenantContext();
 
   await connectDB();
 
@@ -22,9 +24,8 @@ export default async function KelolaTugasPage({
   const LIMIT = 10;
   const skip = (page - 1) * LIMIT;
 
-  const filter = query
-    ? { judul: { $regex: query, $options: 'i' } }
-    : {};
+  const filter: Record<string, any> = { tenant_id: tenant.tenantId };
+  if (query) filter.judul = { $regex: query, $options: 'i' };
 
   const tasks = await Tugas.find(filter)
     .sort({ deadline: 1 })

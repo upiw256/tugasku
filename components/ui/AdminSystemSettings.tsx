@@ -62,7 +62,7 @@ export default function AdminSystemSettings() {
   const handleReset = async () => {
     const result1 = await Swal.fire({
       title: '⚠️ BAHAYA: Reset Database?',
-      text: "Semua data siswa, tugas, nilai, dan absensi akan DIHAPUS PERMANEN. Hanya akun Admin yang tersisa.",
+      text: "Semua data di database akan DIHAPUS PERMANEN, termasuk data Dapodik, tugas, nilai, materi, pengaturan, dan log. Akun dengan role Admin tetap tersimpan.",
       icon: 'warning',
       background: 'var(--surface)',
       color: 'var(--foreground)',

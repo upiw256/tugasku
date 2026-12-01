@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import FormUploadMateri from '@/components/admin/FormUploadMateri';
 import Link from 'next/link';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function AdminMateriPage() {
   const session = await auth();
@@ -14,13 +15,14 @@ export default async function AdminMateriPage() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
   
   try {
     // Ambil daftar kelas yang tersedia
-    const availableClasses = await Member.distinct('kelas');
+    const availableClasses = await Member.distinct('kelas', { tenant_id: tenant.tenantId });
     
     // Ambil materi yang sudah ada
-    const dataMateri = await Materi.find({}).sort({ tanggal_upload: -1 }).lean();
+    const dataMateri = await Materi.find({ tenant_id: tenant.tenantId }).sort({ tanggal_upload: -1 }).lean();
     
     // Serialisasi data agar aman dikirim ke Client Component
     const existingMateri = dataMateri.map((m: any) => ({

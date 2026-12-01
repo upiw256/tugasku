@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
-import { SoalPG, PengerjaanKuis, Member } from '@/models';
+import { SoalPG, PengerjaanKuis } from '@/models';
 import { auth } from '@/lib/auth';
 import ExcelJS from 'exceljs';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 
 export async function GET(
@@ -18,14 +19,15 @@ export async function GET(
 
     const { id } = await params;
     await connectDB();
+    const tenant = await requireTenantContext();
 
-    const kuis = await SoalPG.findById(id).lean();
+    const kuis = await SoalPG.findOne({ _id: id, tenant_id: tenant.tenantId }).lean();
     if (!kuis) {
       return NextResponse.json({ error: 'Kuis tidak ditemukan' }, { status: 404 });
     }
 
-    const pengerjaans = await PengerjaanKuis.find({ kuis_id: id })
-      .populate('member_id', 'nama_lengkap kelas')
+    const pengerjaans = await PengerjaanKuis.find({ kuis_id: id, tenant_id: tenant.tenantId })
+      .populate({ path: 'member_id', match: { tenant_id: tenant.tenantId }, select: 'nama_lengkap kelas' })
       .lean();
 
     const workbook = new ExcelJS.Workbook();

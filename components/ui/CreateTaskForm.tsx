@@ -5,7 +5,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Mascot } from '@/components/ui/Mascot';
 
-export default function CreateTaskForm({ availableClasses }: { availableClasses: string[] }) {
+export default function CreateTaskForm({ availableClasses, redirectTo = '/admin/tugas' }: { availableClasses: string[]; redirectTo?: string }) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -56,7 +56,7 @@ export default function CreateTaskForm({ availableClasses }: { availableClasses:
     const res = await createTaskAction(formData);
 
     if (res.success) {
-      router.push('/admin/tugas');
+      router.push(redirectTo);
       router.refresh();
     } else {
       setError(res.message);
@@ -76,6 +76,16 @@ export default function CreateTaskForm({ availableClasses }: { availableClasses:
           required 
           placeholder="Contoh: Latihan Matematika"
           className="w-full px-4 py-2 border border-border-custom bg-surface rounded-lg focus:ring-2 focus:ring-primary-500 outline-none text-foreground placeholder:text-foreground/30"
+        />
+      </div>
+
+      <div>
+        <label className="mb-1 block text-sm font-bold text-foreground">Mata Pelajaran</label>
+        <input
+          name="mata_pelajaran"
+          type="text"
+          placeholder="Kosongkan untuk tugas umum"
+          className="w-full rounded-lg border border-border-custom bg-surface px-4 py-2 text-foreground outline-none placeholder:text-foreground/30 focus:ring-2 focus:ring-primary-500"
         />
       </div>
 

@@ -3,7 +3,7 @@ import { createApiHandler, ApiContext } from '@/lib/api/handler';
 import { apiSuccess, apiError } from '@/lib/api/response';
 import { UpdateMateriSchema } from '@/lib/api/validation';
 import { connectDB } from '@/lib/db';
-import { Materi } from '@/models';
+import { Materi, Member } from '@/models';
 
 // GET /api/v1/materi/[id]
 export const GET = createApiHandler(
@@ -11,9 +11,18 @@ export const GET = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const materi = await Materi.findById(id).lean();
+    const materi = await Materi.findOne({ _id: id, tenant_id: ctx.tenantId }).lean();
     if (!materi) {
       return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
+    }
+    if (ctx.user?.role === 'siswa') {
+      const member = ctx.user.member_id
+        ? await Member.findOne({ _id: ctx.user.member_id, tenant_id: ctx.tenantId }).select('kelas').lean()
+        : null;
+      const classes = Array.isArray((materi as any).kelas) ? (materi as any).kelas : [(materi as any).kelas];
+      if (!member || !classes.includes(member.kelas)) {
+        return apiError('Materi tidak tersedia untuk kelas Anda', 'FORBIDDEN', 403);
+      }
     }
 
     return apiSuccess({
@@ -42,7 +51,7 @@ export const PUT = createApiHandler(
 
     await connectDB();
 
-    const updateFields: any = { ...data };
+    const updateFields: any = { ...data, tenant_id: ctx.tenantId };
     if (data.kelas) {
       updateFields.kelas = Array.isArray(data.kelas)
         ? data.kelas
@@ -51,7 +60,11 @@ export const PUT = createApiHandler(
         : [String(data.kelas).trim()];
     }
 
-    const updated = await Materi.findByIdAndUpdate(id, { $set: updateFields }, { new: true }).lean();
+    const updated = await Materi.findOneAndUpdate(
+      { _id: id, tenant_id: ctx.tenantId },
+      { $set: updateFields },
+      { new: true }
+    ).lean();
     if (!updated) {
       return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
     }
@@ -77,7 +90,7 @@ export const DELETE = createApiHandler(
     const { id } = ctx.params;
     await connectDB();
 
-    const deleted = await Materi.findByIdAndDelete(id);
+    const deleted = await Materi.findOneAndDelete({ _id: id, tenant_id: ctx.tenantId });
     if (!deleted) {
       return apiError('Materi tidak ditemukan', 'NOT_FOUND', 404);
     }

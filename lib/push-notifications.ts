@@ -7,6 +7,7 @@ type PushItem = {
   type: PushType;
   title: string;
   classes?: string[];
+  tenantId?: string;
 };
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -16,18 +17,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Send a new school item notification to active app installs. */
-export async function sendNewItemPush({ id, type, title, classes }: PushItem) {
+export async function sendNewItemPush({ id, type, title, classes, tenantId }: PushItem) {
   try {
+    if (!tenantId) return;
     let userIds: unknown[] | undefined;
     if (classes?.length) {
-      const members = await Member.find({ kelas: { $in: classes } }).select('_id').lean();
+      const members = await Member.find({ tenant_id: tenantId, kelas: { $in: classes } }).select('_id').lean();
       const memberIds = members.map((member) => member._id);
-      const users = await User.find({ role: 'siswa', member_id: { $in: memberIds } }).select('_id').lean();
+      const users = await User.find({ tenant_id: tenantId, role: 'siswa', member_id: { $in: memberIds } }).select('_id').lean();
       userIds = users.map((user) => user._id);
       if (!userIds.length) return;
     }
 
-    const query: Record<string, unknown> = { is_active: true };
+    const query: Record<string, unknown> = { tenant_id: tenantId, is_active: true };
     if (userIds) query.user_id = { $in: userIds };
     const tokens = await ExpoPushToken.find(query).select('token').lean();
     if (!tokens.length) return;
@@ -56,7 +58,7 @@ export async function sendNewItemPush({ id, type, title, classes }: PushItem) {
           return ticket.details.error === 'DeviceNotRegistered' ? batch[index]?.token : null;
         })
         .filter(Boolean);
-      if (invalidTokens.length) await ExpoPushToken.updateMany({ token: { $in: invalidTokens } }, { $set: { is_active: false } });
+      if (invalidTokens.length) await ExpoPushToken.updateMany({ tenant_id: tenantId, token: { $in: invalidTokens } }, { $set: { is_active: false } });
     }
   } catch (error) {
     console.error('[Push] Gagal mengirim notifikasi item baru:', error);

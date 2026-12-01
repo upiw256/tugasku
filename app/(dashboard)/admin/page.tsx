@@ -9,6 +9,7 @@ import AnnouncementBoard from '@/components/ui/AnnouncementBoard';
 import RealtimeLog from '@/components/ui/RealtimeLog';
 import { LogAktivitasSiswa } from '@/models';
 import { MascotEmptyState } from '@/components/ui/Mascot';
+import { requireTenantContext } from '@/lib/tenant-context';
 
 export default async function AdminDashboardPage() {
   const session = await auth();
@@ -17,14 +18,15 @@ export default async function AdminDashboardPage() {
   }
 
   await connectDB();
+  const tenant = await requireTenantContext();
 
   // --- DATA STATISTIK UTAMA ---
-  const totalSiswa = await Member.countDocuments();
-  const totalTugas = await Tugas.countDocuments();
-  const totalPengumpulan = await Nilai.countDocuments();
+  const totalSiswa = await Member.countDocuments({ tenant_id: tenant.tenantId });
+  const totalTugas = await Tugas.countDocuments({ tenant_id: tenant.tenantId });
+  const totalPengumpulan = await Nilai.countDocuments({ tenant_id: tenant.tenantId });
 
   // --- DATA PENGUMUMAN ---
-  const dataPengumuman = await Pengumuman.find({})
+  const dataPengumuman = await Pengumuman.find({ tenant_id: tenant.tenantId })
     .sort({ tanggal: -1 })
     .limit(5)
     .lean();
@@ -39,7 +41,7 @@ export default async function AdminDashboardPage() {
     tanggal: item.tanggal ? (typeof item.tanggal === 'string' ? item.tanggal : new Date(item.tanggal).toISOString()) : new Date().toISOString(),
   }));
 
-  const recentSubmissions = await Nilai.find()
+  const recentSubmissions = await Nilai.find({ tenant_id: tenant.tenantId })
     .sort({ tanggal_mengumpulkan: -1 })
     .limit(5)
     .populate('member_id', 'nama_lengkap kelas') 
@@ -47,7 +49,7 @@ export default async function AdminDashboardPage() {
     .lean();
 
   // --- LOGIKA DATA GRAFIK KEHADIRAN (SEMUA DATA) ---
-  const allLogs = await Absensi.find({}).sort({ tanggal: 1 }).lean();
+  const allLogs = await Absensi.find({ tenant_id: tenant.tenantId }).sort({ tanggal: 1 }).lean();
   
   let startDate = new Date();
   let endDate = new Date();
@@ -62,7 +64,7 @@ export default async function AdminDashboardPage() {
   startDate.setHours(0, 0, 0, 0);
   endDate.setHours(23, 59, 59, 999);
 
-  const allStudents = await Member.find({}).lean();
+  const allStudents = await Member.find({ tenant_id: tenant.tenantId }).lean();
   const studentClassMap: Record<string, string> = {}; 
   const distinctClasses: Record<string, boolean> = {};
 
@@ -122,7 +124,7 @@ export default async function AdminDashboardPage() {
   const attendanceClassesFiltered = sortedClasses.filter(cls => classesWithAttendanceData.has(cls));
 
   // --- LOGIKA GRAFIK NILAI ---
-  const allGrades = await Nilai.find({}).lean();
+  const allGrades = await Nilai.find({ tenant_id: tenant.tenantId }).lean();
   const gradeStatsByClass: Record<string, { total: number, count: number }> = {};
   
   sortedClasses.forEach(cls => {
@@ -151,14 +153,18 @@ export default async function AdminDashboardPage() {
   });
 
   // --- LOG AKTIVITAS LIVE (INITIAL) ---
-  const initialLogsRaw = await LogAktivitasSiswa.find({})
+  const initialLogsRaw = await LogAktivitasSiswa.find({ tenant_id: tenant.tenantId })
     .sort({ waktu: -1 })
     .limit(50)
     .lean();
     
   const initialLogs = initialLogsRaw.map((log: any) => ({
-    ...log,
     _id: log._id.toString(),
+    nama_siswa: String(log.nama_siswa || ''),
+    kelas: String(log.kelas || ''),
+    kategori: log.kategori,
+    aksi: String(log.aksi || ''),
+    tipe: log.tipe,
     waktu: log.waktu ? (typeof log.waktu === 'string' ? log.waktu : new Date(log.waktu).toISOString()) : new Date().toISOString(),
   }));
 
@@ -204,6 +210,7 @@ export default async function AdminDashboardPage() {
           <div className="h-full">
             <AnnouncementBoard 
               role="admin" 
+              tenantId={tenant.tenantId}
               initialData={announcements} 
             />
           </div>
@@ -280,7 +287,7 @@ export default async function AdminDashboardPage() {
 
       {/* --- GRID BARIS 3: REALTIME LOGS --- */}
       <div className="grid grid-cols-1 gap-6">
-        <RealtimeLog initialLogs={initialLogs} />
+        <RealtimeLog initialLogs={initialLogs} tenantId={tenant.tenantId!} />
       </div>
 
       {/* Action Buttons */}

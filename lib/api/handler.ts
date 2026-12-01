@@ -6,10 +6,13 @@ import { checkRateLimit } from './rate-limit';
 import { auth } from '@/lib/auth';
 import { ZodError } from 'zod';
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
+import { connectDB } from '@/lib/db';
+import { User } from '@/models';
 
 export interface ApiContext {
   user: ApiUserPayload | null;
   apiKey: ValidatedApiKey | null;
+  tenantId: string | null;
   clientIp: string;
   params?: any;
 }
@@ -22,7 +25,7 @@ export type ApiHandlerFunction = (
 export interface ApiHandlerOptions {
   requireApiKey?: boolean; // default true for /api/v1/*
   authRequired?: boolean;  // default false
-  roles?: ('admin' | 'siswa')[]; // allowed roles
+  roles?: ('admin' | 'guru' | 'siswa')[]; // allowed roles
   permissions?: string[];   // permissions required on API Key (e.g. ['write'])
   rateLimit?: number;      // override rate limit per minute
 }
@@ -172,11 +175,22 @@ export function createApiHandler(
       }
     }
 
+    const tenantId = null;
+
+    if (authRequired && authenticatedUser) {
+      await connectDB();
+      const user = await User.findById(authenticatedUser.sub).select('role').lean();
+      if (!user || user.role !== authenticatedUser.role) {
+        return apiError('Akun tidak aktif.', 'ACCOUNT_INVALID', 403, undefined, rateLimitHeaders);
+      }
+    }
+
     // 6. Execute Handler
     try {
       const context: ApiContext = {
         user: authenticatedUser,
         apiKey: validatedKey,
+        tenantId,
         clientIp,
         params: resolvedParams,
       };
@@ -214,6 +228,7 @@ export function createApiHandler(
         aksi: `API Error [${req.method} ${req.nextUrl?.pathname || ''}]: ${error?.message || String(error)}`,
         tipe: 'error',
         kategori: 'Sistem',
+        tenant_id: tenantId,
       }).catch(() => {});
 
       return apiError(

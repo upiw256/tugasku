@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { User } from "@/models";
+import { Member, User } from "@/models";
 import md5 from "md5";
 import { logAktivitasSiswa } from '@/lib/log-aktivitas';
 
@@ -31,6 +31,17 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!['admin', 'guru', 'siswa'].includes(user.role)) {
+      return NextResponse.json({ success: false, message: 'Role akun tidak valid' }, { status: 403 });
+    }
+
+    const member = user.member_id
+      ? await Member.findById(user.member_id).select('_id nama_lengkap kelas').lean()
+      : null;
+    if (user.role === 'siswa' && !member) {
+      return NextResponse.json({ success: false, message: 'Profil siswa tidak ditemukan' }, { status: 403 });
+    }
+
     // 4. Cek Password MD5
     const inputHash = md5(password);
     if (user.password !== inputHash) {
@@ -46,9 +57,9 @@ export async function POST(req: Request) {
       message: "Login Berhasil",
       data: {
         id: user._id,
-        nama: user.nama_lengkap,
+        nama: member?.nama_lengkap || user.nama_lengkap,
         role: user.role,
-        kelas: user.kelas || "-",
+        kelas: member?.kelas || user.kelas || "-",
         user: user.user
       }
     });
